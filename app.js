@@ -260,6 +260,7 @@ const SCANNER_CHANNELS = {
 };
 let scannerChannel = 'ROGUE';
 let scannerSource = 'RADIO_BROWSER';
+let scannerExcludeUS = true;
 let scannerResults = [];
 let scannerSequence = 0;
 
@@ -280,6 +281,7 @@ function renderScanner() {
       <div class="scanner-channels" role="group" aria-label="Transmission category">
         ${Object.entries(SCANNER_CHANNELS).map(([key, item]) => `<button type="button" class="scanner-channel ${key === scannerChannel ? 'active' : ''}" data-channel="${key}" aria-pressed="${key === scannerChannel}"><span>${key}</span><small>${item.title}</small></button>`).join('')}
       </div>
+      <label class="scanner-exclude-control"><input type="checkbox" id="scanner-exclude-us" ${scannerExcludeUS ? "checked" : ""}><span>EXCLUDE UNITED STATES</span></label>
       <div class="scanner-target">
         <div><span class="readout-label">ACTIVE SCAN PROFILE</span><strong id="scanner-profile">${channel.title}</strong><p id="scanner-description">${channel.description}</p></div>
         <button type="button" class="terminal-button primary" id="scanner-sweep">INITIATE SWEEP</button>
@@ -300,6 +302,13 @@ function renderScanner() {
     scannerResults = [];
     renderScanner();
   }));
+  document.querySelector('#scanner-exclude-us').addEventListener('change', event => {
+    scannerExcludeUS = event.target.checked;
+    scannerResults = [];
+    const status = document.querySelector('#scanner-status');
+    if (status) status.textContent = scannerExcludeUS ? 'UNITED STATES FILTER ACTIVE // INITIATE A NEW SWEEP.' : 'UNITED STATES FILTER DISABLED // INITIATE A NEW SWEEP.';
+    renderScannerResults();
+  });
   document.querySelector('#scanner-sweep').addEventListener('click', scanBlackChannel);
   if (scannerResults.length) renderScannerResults();
 }
@@ -348,8 +357,14 @@ async function scanBlackChannel() {
       const id = station.stationuuid || station.stream_url;
       if (id && station.url_resolved?.startsWith('https://')) unique.set(id, station);
     });
-    scannerResults = [...unique.values()].sort((a,b) => (b.clickcount || 0) - (a.clickcount || 0)).slice(0, 80);
-    status.textContent = scannerResults.length ? `SWEEP COMPLETE // ${scannerResults.length} LIVE INTERNET STREAMS ACQUIRED.` : 'NO MATCHES // TRY ANOTHER CHANNEL OR RESCAN LATER.';
+    const normalized = [...unique.values()].filter(station => {
+      if (!scannerExcludeUS) return true;
+      const country = String(station.country || station.country_name || '').trim().toLowerCase();
+      const code = String(station.countrycode || station.country_code || '').trim().toUpperCase();
+      return code !== 'US' && !['us', 'usa', 'united states', 'united states of america'].includes(country);
+    });
+    scannerResults = normalized.sort((a,b) => (b.clickcount || 0) - (a.clickcount || 0)).slice(0, 80);
+    status.textContent = scannerResults.length ? `SWEEP COMPLETE // ${scannerResults.length} LIVE STREAMS ACQUIRED${scannerExcludeUS ? ' // US FILTER ACTIVE' : ''}.` : 'NO MATCHES // TRY ANOTHER CHANNEL OR DISABLE THE US FILTER.';
     renderScannerResults();
   } catch (error) {
     if (sequence !== scannerSequence) return;
