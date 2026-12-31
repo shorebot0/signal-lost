@@ -274,10 +274,9 @@ function renderScanner() {
         <p>INDEPENDENT VOICES // OBSCURE FREQUENCIES // UNUSUAL AUDIO</p>
       </header>
       <div class="scanner-warning">SOURCE LIMITATION // RESULTS ARE LIVE INTERNET RADIO DIRECTORY ENTRIES. NO RF OR SHORTWAVE RECEPTION IS IMPLIED.</div>
-      <div class="scanner-encryption-error" role="status">ENCRYPTION ERROR // ONLINE RADIOS SOURCE TEMPORARILY DISABLED. RADIO BROWSER REMAINS AVAILABLE.</div>
       <div class="scanner-source-select" role="group" aria-label="Directory source">
         <button type="button" class="scanner-source-option ${scannerSource === 'RADIO_BROWSER' ? 'active' : ''}" data-source="RADIO_BROWSER" aria-pressed="${scannerSource === 'RADIO_BROWSER'}">RADIO BROWSER</button>
-        <button type="button" class="scanner-source-option scanner-source-disabled" type="button" disabled aria-disabled="true" title="ENCRYPTION ERROR // SOURCE DISABLED">ONLINE RADIOS // ENCRYPTION ERROR</button>
+        <button type="button" class="scanner-source-option ${scannerSource === 'ONLINE_RADIOS' ? 'active' : ''}" data-source="ONLINE_RADIOS" aria-pressed="${scannerSource === 'ONLINE_RADIOS'}">ONLINE RADIOS</button>
       </div>
       <div class="scanner-channels" role="group" aria-label="Transmission category">
         ${Object.entries(SCANNER_CHANNELS).map(([key, item]) => `<button type="button" class="scanner-channel ${key === scannerChannel ? 'active' : ''}" data-channel="${key}" aria-pressed="${key === scannerChannel}"><span>${key}</span><small>${item.title}</small></button>`).join('')}
@@ -417,11 +416,6 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
         <strong id="station-name">NO STATION SELECTED</strong>
         <p id="station-meta">Awaiting directory scan.</p>
       </div>
-      <section class="signal-analyzer" aria-label="Audio visualizer">
-        <div class="analyzer-heading"><span class="readout-label">SIGNAL ANALYZER</span><span id="analyzer-mode">ANALYZER STANDBY</span></div>
-        <canvas id="signal-visualizer" width="640" height="150" aria-label="Live audio spectrum visualization"></canvas>
-        <div class="analyzer-footer"><span id="analyzer-detail">AWAITING AUDIO INPUT</span><span>PHOSPHOR // SPECTRUM</span></div>
-      </section>
       <div class="directory-filters">
         <label class="filter-field"><span class="readout-label">COUNTRY</span><select class="station-select" id="country-filter"><option value="">ALL COUNTRIES</option></select></label>
         <label class="filter-field"><span class="readout-label">STATE / REGION</span><select class="station-select" id="state-filter" disabled><option value="">ALL STATES / REGIONS</option></select></label>
@@ -803,13 +797,13 @@ function setAnalyzerState(mode, detail) {
 }
 
 function initializeAudioAnalyzer() {
-  // Keep radio playback native: Web Audio can silence cross-origin streams without CORS.
+  // Visualizer disabled: leave stream playback entirely untouched.
   analyzerHasSignal = false;
-  setAnalyzerState('VISUALIZER ACTIVE', 'DECORATIVE DISPLAY // STREAM PLAYBACK UNTOUCHED');
-  startVisualizer();
 }
 
 function startVisualizer() {
+  // Disabled pending native-app implementation.
+  return;
   if (analyzerFrame) cancelAnimationFrame(analyzerFrame);
   const canvas = document.querySelector('#signal-visualizer');
   if (!canvas) return;
