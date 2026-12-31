@@ -2,31 +2,15 @@
 
 **Global Radio Interception System**
 
-A mobile-first, browser-based global internet radio discovery and listening experience, presented as a monochrome green phosphor communications terminal.
+A mobile-first browser application for discovering and listening to internet radio broadcasts around the world, presented as a monochrome green phosphor communications terminal.
 
-## Project status
+## Development
 
-Early development. The initial release is planned as an installable Progressive Web App (PWA), with a native Android implementation considered after the browser product is established.
+SIGNAL//LOST intentionally uses plain HTML, CSS, and JavaScript for its initial browser release. There is no framework, package installation, bundler, compilation, or GitHub Actions requirement.
 
-## Product principles
+Open `index.html` directly in a browser, or serve the repository locally with any simple static web server.
 
-- Discover real internet radio broadcasts by geographic location.
-- Use station-provided stream URLs; this is not live FM/RF reception.
-- Never fabricate station coordinates, frequencies, signal strength, or stream metadata.
-- Keep direct playback available when browser security restrictions prevent audio processing.
-- Treat the CRT interface as a functional product design system, not just decoration.
-- Design mobile-first while supporting larger screens.
-
-## Planned stack
-
-- React + TypeScript + Vite
-- MapLibre GL JS
-- Radio Browser API
-- HTML Audio + Web Audio API / AudioWorklet
-- IndexedDB
-- PWA support
-
-## Planned application areas
+## Application areas
 
 - **MAP** — geographic station discovery
 - **SCANNER** — search, filters, and random interception
@@ -34,14 +18,23 @@ Early development. The initial release is planned as an installable Progressive 
 - **ARCHIVE** — favorites, history, and collections
 - **SYSTEM** — display and application settings
 
-## Development
+## Planned capabilities
 
-The implementation plan and architecture will be documented as the project takes shape. See `docs/architecture.md` for the initial technical direction.
+- Interactive 2D global map
+- Radio Browser station directory
+- Direct internet radio playback
+- Optional Web Audio processing where browser CORS permissions allow it
+- Local favorites and listening history
+- Installable PWA
 
 ## Data source
 
-The initial station directory is planned to use [Radio Browser](https://www.radio-browser.info/). Review its API guidance and usage requirements before production integration.
+The MAP and RECEIVER modules use [Radio Browser](https://www.radio-browser.info/). SCANNER can also query [Online Radios](https://www.onlineradios.app/radio-api), a separate HTTPS-only internet-radio directory API. Online Radios attribution is displayed in the SCANNER module. The Icecast Yellow Pages is not currently integrated because its documented interface is a server-side listing mechanism, not a ready-to-use public JSON search API.
 
-## License
+## Deployment
 
-License to be determined before public distribution.
+GitHub Pages will serve the static files directly from the `gh-pages` branch. See [manual deployment instructions](docs/deployment.md).
+
+## Product truth
+
+This application plays internet streams. It does not receive actual FM/RF broadcasts, and it must not invent RF frequencies, signal strength, or station coordinates.
