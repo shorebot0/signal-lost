@@ -1,49 +1,33 @@
 # Manual GitHub Pages deployment
 
-SIGNAL//LOST intentionally does not use GitHub Actions for deployment. Build the static site locally and publish the generated files to the `gh-pages` branch.
+SIGNAL//LOST uses plain static web files. No compilation, package installation, or GitHub Actions workflow is needed.
 
-## One-time GitHub Pages setting
+## Local preview
 
-After the first successful static build has been published, open **Settings → Pages** and select:
+Open `index.html` in a browser, or run a local static server if browser features require an HTTP origin.
 
-- **Source:** Deploy from a branch
-- **Branch:** `gh-pages`
-- **Folder:** `/ (root)`
-
-Save the setting. Do not enable Pages before the first built site is published; the branch is currently only a placeholder.
-
-## Build locally
-
-Requirements: a current Node.js LTS release and npm.
+For example, with Python installed:
 
 ```bash
-npm install
-npm run typecheck
-npm run build
+python -m http.server 8000
 ```
 
-Vite writes the production site to `dist/`. The Vite base path is configured as `/signal-lost/`, matching the project Pages URL.
+Then open `http://localhost:8000`.
 
 ## Publish without Actions
 
-From the repository's local clone, publish the contents of `dist/` to the `gh-pages` branch:
+1. Commit source changes to `main`.
+2. Copy the static site files (starting with `index.html`, `styles.css`, `app.js`, and any required assets) to the root of the `gh-pages` branch.
+3. Push the `gh-pages` branch.
+4. In repository **Settings → Pages**, choose **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`.
 
-```bash
-git add .
-git commit -m "your source change"
-git push origin main
+The public project URL will be:
 
-npm run build
-
-git subtree split --prefix dist -b pages-build
-git push origin pages-build:gh-pages --force
-git branch -D pages-build
-```
-
-The subtree split publishes only the generated directory contents at the root of `gh-pages`. The force push is intentional because the deployment branch is generated output, not a source branch. Never force-push `main`.
+`https://shorebot0.github.io/signal-lost/`
 
 ## Important
 
 - Do not add a Pages deployment workflow under `.github/workflows/`.
-- Do not commit API secrets or private credentials into the browser application.
+- Do not publish the source repository root if it contains files that should not be public.
+- Do not commit API secrets or private credentials into browser JavaScript.
 - GitHub Pages is static hosting. Any future server-side API proxy must be hosted separately.
