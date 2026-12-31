@@ -789,9 +789,6 @@ async function scanStations() {
 }
 
 
-let audioContext = null;
-let audioAnalyser = null;
-let audioSourceNode = null;
 let analyzerFrame = 0;
 let analyzerMonitorFrame = 0;
 let analyzerHasSignal = false;
@@ -805,24 +802,10 @@ function setAnalyzerState(mode, detail) {
 }
 
 function initializeAudioAnalyzer() {
-  const canvas = document.querySelector('#signal-visualizer');
-  if (!canvas || !window.AudioContext) return;
-  try {
-    if (!audioContext) {
-      audioContext = new AudioContext();
-      audioAnalyser = audioContext.createAnalyser();
-      audioAnalyser.fftSize = 128;
-      audioAnalyser.smoothingTimeConstant = 0.78;
-      audioSourceNode = audioContext.createMediaElementSource(audio);
-      audioSourceNode.connect(audioAnalyser);
-      audioAnalyser.connect(audioContext.destination);
-    }
-    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
-    startVisualizer();
-  } catch (error) {
-    setAnalyzerState('ANALYZER LOCKED', 'BROWSER AUDIO ANALYSIS UNAVAILABLE');
-    startVisualizer();
-  }
+  // Keep radio playback native: Web Audio can silence cross-origin streams without CORS.
+  analyzerHasSignal = false;
+  setAnalyzerState('VISUALIZER ACTIVE', 'DECORATIVE DISPLAY // STREAM PLAYBACK UNTOUCHED');
+  startVisualizer();
 }
 
 function startVisualizer() {
@@ -830,8 +813,6 @@ function startVisualizer() {
   const canvas = document.querySelector('#signal-visualizer');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  const analyser = audioAnalyser;
-  const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
   const bars = 48;
   const draw = () => {
     const currentCanvas = document.querySelector('#signal-visualizer');
@@ -843,34 +824,19 @@ function startVisualizer() {
     ctx.strokeStyle = 'rgba(90,170,100,.13)';
     ctx.lineWidth = 1;
     for (let y = 30; y < height; y += 30) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke(); }
-    if (analyser && !audio.paused) analyser.getByteFrequencyData(data);
-    let total = 0;
-    if (data) data.forEach(value => total += value);
-    if (audio.paused) analyzerHasSignal = false;
-    else if (total > 80) analyzerHasSignal = true;
-    else if (Date.now() - analyzerProbeStarted > 2200) analyzerHasSignal = false;
     const gap = 4, barWidth = (width - gap * (bars - 1)) / bars;
     for (let i = 0; i < bars; i++) {
       let level;
-      if (analyzerHasSignal && data) {
-        const index = Math.min(data.length - 1, Math.floor(i / bars * data.length));
-        level = data[index] / 255;
-      } else {
-        level = audio.paused ? 0.025 : (0.12 + Math.abs(Math.sin(Date.now()/430 + i*.42)) * .34 + Math.abs(Math.sin(Date.now()/970 + i*.17)) * .18);
-      }
+      level = audio.paused ? 0.025 : (0.12 + Math.abs(Math.sin(Date.now()/430 + i*.42)) * .34 + Math.abs(Math.sin(Date.now()/970 + i*.17)) * .18);
       const barHeight = Math.max(3, level * (height - 18));
       const x = i * (barWidth + gap);
-      ctx.fillStyle = analyzerHasSignal ? '#75d982' : '#397a43';
+      ctx.fillStyle = '#397a43';
       ctx.shadowColor = '#58d96c';
-      ctx.shadowBlur = analyzerHasSignal ? 8 : 3;
+      ctx.shadowBlur = 3;
       ctx.fillRect(x, height - barHeight, barWidth, barHeight);
     }
     ctx.shadowBlur = 0;
-    if (!audio.paused && !analyzerHasSignal && Date.now() - analyzerProbeStarted > 2200) {
-      setAnalyzerState('ANALYZER LOCKED', 'STREAM PLAYING // AUDIO DATA INACCESSIBLE');
-    } else if (analyzerHasSignal) {
-      setAnalyzerState('LIVE SPECTRUM', 'AUDIO ANALYSIS ACTIVE');
-    }
+    if (!audio.paused) setAnalyzerState('VISUALIZER ACTIVE', 'DECORATIVE DISPLAY // AUDIO ANALYSIS NOT CONNECTED');
     analyzerFrame = requestAnimationFrame(draw);
   };
   analyzerProbeStarted = Date.now();
