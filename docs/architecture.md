@@ -2,50 +2,47 @@
 
 ## Product direction
 
-SIGNAL//LOST is a mobile-first browser application for discovering and listening to real internet radio streams. The visual language is an industrial communications terminal with monochrome green phosphor styling and a 2D tactical world map.
+SIGNAL//LOST is a mobile-first browser application for discovering and listening to real internet radio streams. Its visual language is an industrial communications terminal with monochrome green phosphor styling and a 2D tactical world map.
 
-## Runtime architecture
+## Deliberately simple frontend
+
+The initial implementation uses browser-native technologies:
+
+- HTML for document structure
+- CSS for responsive layout and CRT styling
+- JavaScript modules for application behavior
+- Fetch API for station directory requests
+- HTMLAudioElement for direct playback
+- Web Audio API for optional audio effects
+- IndexedDB for local persistence
+- Service Worker and Web App Manifest for PWA capabilities
+
+No React, TypeScript, npm, bundler, compilation, or build pipeline is required for the initial release.
+
+## Planned modules
 
 ```text
-React application
-  ├── MAP / SCANNER / RECEIVER / ARCHIVE / SYSTEM
-  ├── StationRepository
-  │     ├── Radio Browser API client
-  │     └── IndexedDB persistence
-  └── AudioEngine
-        ├── Direct HTMLAudioElement playback
-        └── Optional Web Audio / AudioWorklet processing
-
-Cloudflare Pages
-  └── Static application hosting
-
-Cloudflare Worker (planned)
-  └── Radio Browser API discovery, request identification,
-      caching, retry handling, and response normalization
+/
+├── index.html
+├── styles.css
+├── app.js
+├── manifest.webmanifest
+├── service-worker.js
+├── assets/
+├── docs/
+└── gh-pages (deployment branch)
 ```
 
-## Frontend boundaries
+The initial prototype may begin with fewer files. Split JavaScript into ES modules when the application grows enough to benefit from it.
 
-- Feature modules own screen-specific UI and interactions.
-- Shared components provide terminal panels, typography, knobs, faders, switches, and status displays.
-- Services own external API communication.
-- Repositories own station persistence and retrieval.
-- Audio code is isolated from screen components.
-- UI components must not fabricate station metadata or playback telemetry.
+## Data boundaries
 
-## Core station contract
+The initial station directory is Radio Browser. Station metadata must be normalized and validated before use.
 
-The initial station model should accommodate:
-
-- Stable station UUID
-- Station name
-- Country and country code
-- Language and tags
-- Stream URL
-- Codec and bitrate when supplied
-- Geographic coordinates when supplied
-
-Coordinates must be validated before map placement. Stations without valid coordinates remain discoverable through search but are not assigned invented map locations.
+- Geographic coordinates must be present and valid before map placement.
+- Stations without coordinates remain searchable but are not assigned invented locations.
+- Stream URLs and metadata are treated as untrusted external data.
+- Directory health checks do not guarantee successful playback.
 
 ## Audio constraints
 
@@ -55,15 +52,8 @@ Audio controls must affect actual audio processing. Simulated RF signal strength
 
 ## Persistence
 
-The first release is local-first:
-
-- Favorites
-- Listening history
-- User collections
-- Application preferences
-
-No account system or cloud synchronization is required for the initial release.
+The first release is local-first: favorites, listening history, collections, and preferences are stored in the browser.
 
 ## Android migration
 
-Keep API contracts, station data semantics, audio-effect parameter definitions, and persistence formats documented independently of React. Android can later implement these contracts with Kotlin, Jetpack Compose, MapLibre Native, Media3, and Room.
+Keep station data semantics, API contracts, and audio-effect parameter definitions documented independently of browser implementation. Android can later implement these contracts with Kotlin, Jetpack Compose, MapLibre Native, Media3, and Room.
