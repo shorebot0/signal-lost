@@ -83,6 +83,11 @@ function renderMap() {
         <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong id="active-signal-count">—</strong><small>DIRECTORY SNAPSHOT</small></div>
         <div class="map-data-cell"><span>MAP STATUS</span><strong id="map-status-value">ONLINE</strong><small>OPEN STREET MAP DATA</small></div>
       </div>
+      <section class="unlocated-console" aria-labelledby="unlocated-title">
+        <div class="unlocated-heading"><div><span class="eyebrow">DIRECTORY // NO COORDINATES</span><strong id="unlocated-title">UNLOCATED SIGNALS</strong></div><span id="unlocated-count">0 FOUND</span></div>
+        <p class="unlocated-note">ONLINE STATIONS WITHOUT MAP COORDINATES. THESE TRANSMISSIONS CAN STILL BE INTERCEPTED.</p>
+        <div id="unlocated-list" class="unlocated-list"><span class="unlocated-empty">AWAITING COUNTRY SCAN…</span></div>
+      </section>
       <div class="map-legend"><span><i class="legend-ring"></i> SELECTED COUNTRY</span><span class="legend-note">COUNTRY BOUNDARIES: NATURAL EARTH // MAP DATA © OPENSTREETMAP</span></div>
     </div>`;
   const mapElement = document.querySelector('#signal-map');
@@ -386,6 +391,7 @@ async function loadMapStations(map, statusNode, force = false) {
   const cached = mapScanCache.get('global');
   if (!force && cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
     renderMapStationMarkers(map, cached.stations); updateMapStationCount(cached.stations.length);
+    renderUnlocatedStations(cached.unlocated || []);
     if (statusNode) statusNode.innerHTML = '<i></i> GLOBAL CACHE // READY';
     return;
   }
@@ -396,6 +402,7 @@ async function scanCountryStations(map, statusNode, country) {
   const cached = mapScanCache.get(`country:${country.code}`);
   if (cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
     renderMapStationMarkers(map, cached.stations); updateMapStationCount(cached.stations.length);
+    renderUnlocatedStations(cached.unlocated || []);
     if (statusNode) statusNode.innerHTML = `<i></i> ${country.code} CACHE // READY`;
     return;
   }
@@ -413,7 +420,7 @@ async function scanMapDirectory(map, statusNode, country) {
   lastMapScanAt = Date.now();
   const requestId = ++mapScanSequence;
   if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `SCANNING ${country.code}` : 'SCANNING GLOBAL DIRECTORY'}…`;
-  const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', has_geo_info: 'true', order: 'clickcount', reverse: 'true', limit: country ? '500' : '300' });
+  const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: country ? '500' : '300' });
   if (country) query.set('countrycode', country.code);
   try {
     const response = await fetch(`${API_SERVERS[0]}/json/stations/search?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(16000) });
@@ -426,14 +433,36 @@ async function scanMapDirectory(map, statusNode, country) {
     if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
     const stations = await response.json();
     if (requestId !== mapScanSequence || !document.querySelector('#signal-map')) return;
-    const located = stations.filter(station => station.stationuuid && station.url_resolved?.startsWith('https://') && Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long)));
-    mapScanCache.set(country ? `country:${country.code}` : 'global', { time: Date.now(), stations: located });
+    const valid = stations.filter(station => station.stationuuid && station.url_resolved?.startsWith('https://'));
+    const located = valid.filter(station => Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long)));
+    const unlocated = valid.filter(station => !Number.isFinite(Number(station.geo_lat)) || !Number.isFinite(Number(station.geo_long)));
+    mapScanCache.set(country ? `country:${country.code}` : 'global', { time: Date.now(), stations: located, unlocated });
     if (mapScanCache.size > 80) { const first = mapScanCache.keys().next().value; if (first !== 'global') mapScanCache.delete(first); }
     renderMapStationMarkers(map, located); updateMapStationCount(located.length);
+    renderUnlocatedStations(unlocated);
     if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `${country.code} COUNTRY SCAN COMPLETE` : 'GLOBAL SAMPLE READY'}`;
     const hint = document.querySelector('#map-selection-hint');
-    if (hint) hint.textContent = country ? `${country.name.toUpperCase()} // ${located.length} GEO-LOCATED HTTPS STATIONS` : 'GLOBAL POPULAR STATIONS // TAP A COUNTRY TO FILTER';
+    if (hint) hint.textContent = country ? `${country.name.toUpperCase()} // ${located.length} MAPPED // ${unlocated.length} UNLOCATED HTTPS STATIONS` : 'GLOBAL POPULAR STATIONS // TAP A COUNTRY TO FILTER';
   } catch (error) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE'; }
+}
+
+function renderUnlocatedStations(stations) {
+  const list = document.querySelector('#unlocated-list');
+  const count = document.querySelector('#unlocated-count');
+  if (!list || !count) return;
+  count.textContent = `${stations.length} FOUND`;
+  if (!stations.length) {
+    list.innerHTML = '<span class="unlocated-empty">NO UNLOCATED HTTPS SIGNALS IN THIS SAMPLE</span>';
+    return;
+  }
+  list.innerHTML = stations.slice(0, 40).map((station, index) => `
+    <article class="unlocated-item">
+      <div><strong>${escapeHtml(station.name || 'UNKNOWN STATION')}</strong><small>${escapeHtml([station.state, station.country, station.codec, station.bitrate ? `${station.bitrate} KBPS` : ''].filter(Boolean).join(' // ') || 'METADATA LIMITED')}</small></div>
+      <button type="button" class="terminal-button unlocated-intercept" data-unlocated-index="${index}">INTERCEPT</button>
+    </article>`).join('');
+  list.querySelectorAll('[data-unlocated-index]').forEach(button => {
+    button.addEventListener('click', () => interceptStation(stations[Number(button.dataset.unlocatedIndex)]));
+  });
 }
 
 function updateMapStationCount(count) {
