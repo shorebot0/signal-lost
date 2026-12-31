@@ -945,10 +945,10 @@ audio.addEventListener('stalled', () => { setReceiverStatus('BUFFERING', 'STREAM
 audio.addEventListener('error', () => {
   if (activeIndex >= 0) {
     const code = audio.error?.code;
-    const denied = code === 4;
-    setReceiverStatus(denied ? 'INTERCEPT BLOCKED' : 'SIGNAL LOST',
-      denied ? 'ICE COUNTERMEASURES DETECTED // TERMINATING INTERCEPT.' : 'TRANSMISSION FAILED // CONNECTION LOST.');
-    setAnalyzerState(denied ? 'INTERCEPT ABORTED' : 'SIGNAL LOST', denied ? 'ACCESS REFUSED OR FORMAT UNSUPPORTED' : 'CARRIER DISCONNECTED');
+    const unsupported = code === 4;
+    setReceiverStatus(unsupported ? 'DECODER FAILURE' : 'SIGNAL LOST',
+      unsupported ? 'UNSUPPORTED STREAM FORMAT // INTERCEPT ABORTED.' : 'TRANSMISSION FAILED // CONNECTION LOST.');
+    setAnalyzerState(unsupported ? 'DECODER FAILURE' : 'SIGNAL LOST', unsupported ? 'AUDIO FORMAT UNSUPPORTED' : 'CARRIER DISCONNECTED');
     const stopButton = document.querySelector('#stop-button');
     if (stopButton) stopButton.disabled = true;
   }
