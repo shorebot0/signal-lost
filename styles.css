@@ -100,3 +100,16 @@
 .signal-map .maplibregl-ctrl-bottom-left{z-index:6}
 .signal-map .maplibregl-ctrl-attrib{border:1px solid rgba(145,207,151,.2);text-shadow:0 0 4px rgba(120,210,130,.35)}
 @media(prefers-reduced-motion:no-preference){.signal-map .maplibregl-canvas-container{transition:filter .25s ease}}
+
+
+/* Radio station markers and interception popup */
+.station-map-marker{display:grid;place-items:center;width:15px;height:15px;padding:0;border:1px solid #d0f5cf;border-radius:50%;background:rgba(125,210,135,.2);box-shadow:0 0 0 3px rgba(125,210,135,.10),0 0 10px rgba(150,230,155,.65);cursor:pointer}
+.station-map-marker span{width:4px;height:4px;border-radius:50%;background:#e2ffe0}
+.station-map-marker:focus-visible{outline:2px solid #e2ffe0;outline-offset:4px}
+.maplibregl-popup-content{padding:12px!important;border:1px solid rgba(145,207,151,.45);border-radius:0!important;background:#07110a!important;color:var(--phosphor)!important;box-shadow:0 0 18px rgba(100,190,110,.2)!important;font-family:"IBM Plex Mono",monospace!important}
+.maplibregl-popup-tip{border-top-color:#07110a!important;border-bottom-color:#07110a!important}
+.station-popup{display:grid;gap:9px;min-width:160px}
+.station-popup strong{color:var(--bright);font-size:11px;font-weight:500;line-height:1.5}
+.station-popup small{color:var(--dim);font-size:8px;line-height:1.5}
+.station-popup .terminal-button{min-height:38px;padding:9px;font-size:8px}
+.maplibregl-popup-close-button{padding:3px 7px;color:var(--phosphor)!important;font-size:16px}
