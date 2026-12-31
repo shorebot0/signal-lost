@@ -1,0 +1,77 @@
+name: SIGNAL//LOST Android Debug APK
+run-name: SIGNAL//LOST Android Debug APK — Build #${{ github.run_number }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: signal-lost-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Prepare rolling development APK
+        run: |
+          python3 - <<'PY'
+          import json
+          import shutil
+          from pathlib import Path
+
+          output_dir = Path("app/build/outputs/apk/debug")
+          metadata_path = output_dir / "output-metadata.json"
+          if not metadata_path.is_file():
+              raise SystemExit("Gradle APK metadata was not generated.")
+
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          elements = metadata.get("elements", [])
+          if not elements:
+              raise SystemExit("No APK elements found in Gradle output metadata.")
+
+          source_apk = output_dir / elements[0]["outputFile"]
+          if not source_apk.is_file():
+              raise SystemExit(f"Built APK not found: {source_apk}")
+
+          target_apk = Path("signal-lost-dev.apk")
+          shutil.copy2(source_apk, target_apk)
+          print(f"Prepared {target_apk}")
+          PY
+
+      - name: Publish rolling development release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-dev
+          target_commitish: ${{ github.sha }}
+          name: SIGNAL//LOST — Latest Development Build
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: signal-lost-dev.apk
+          fail_on_unmatched_files: true
+          body: |
+            Rolling development APK for SIGNAL//LOST.
+
+            Manually triggered Android debug build.
+            Signed with the standard Android debug keystore for now.
+            A persistent application signing key can be configured later.
