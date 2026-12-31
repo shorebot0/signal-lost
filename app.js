@@ -13,9 +13,8 @@ let candidates = [];
 let activeIndex = -1;
 let scanToken = 0;
 let directoryOptionsLoaded = false;
-const MAP_SCAN_DEBOUNCE_MS = 1800;
 const MAP_SCAN_MIN_INTERVAL_MS = 12000;
-const MAP_SCAN_CACHE_TTL_MS = 600000;
+const MAP_SCAN_CACHE_TTL_MS = 30 * 60 * 1000;
 const mapScanCache = new Map();
 
 const moduleCopy = {
@@ -70,13 +69,12 @@ function renderMap() {
       </div>
       <div class="coordinate-console">
         <div class="coordinate-readout">
-          <span class="readout-label">TARGET COORDINATES // WGS84</span>
-          <strong id="target-coordinates">NO TARGET SELECTED</strong>
-          <small id="target-location-hint">SELECT A POINT ON THE MAP</small>
+          <span class="readout-label">COUNTRY LOCK // DIRECTORY FILTER</span>
+          <strong id="target-coordinates">GLOBAL POPULAR STATIONS</strong>
+          <small id="target-location-hint">TAP A COUNTRY TO FILTER STATIONS</small>
         </div>
         <div class="coordinate-actions">
-          <button class="terminal-button" id="clear-coordinate" type="button" disabled>CLEAR</button>
-          <button class="terminal-button primary" id="confirm-coordinate" type="button" disabled>CONFIRM LOCATION</button>
+          <button class="terminal-button" id="clear-coordinate" type="button" disabled>UNLOCK</button>
         </div>
       </div>
       <div class="map-data-row">
@@ -84,17 +82,14 @@ function renderMap() {
         <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong id="active-signal-count">—</strong><small>DIRECTORY SNAPSHOT</small></div>
         <div class="map-data-cell"><span>MAP STATUS</span><strong id="map-status-value">ONLINE</strong><small>OPEN STREET MAP DATA</small></div>
       </div>
-      <div class="map-legend"><span><i class="legend-ring"></i> SELECTED COORDINATE</span><span class="legend-note">MAP DATA © OPENSTREETMAP CONTRIBUTORS</span></div>
+      <div class="map-legend"><span><i class="legend-ring"></i> SELECTED COUNTRY</span><span class="legend-note">COUNTRY BOUNDARIES: NATURAL EARTH // MAP DATA © OPENSTREETMAP</span></div>
     </div>`;
   const mapElement = document.querySelector('#signal-map');
   const status = document.querySelector('#map-link-status');
   const targetReadout = document.querySelector('#target-coordinates');
   const targetHint = document.querySelector('#target-location-hint');
-  const confirmButton = document.querySelector('#confirm-coordinate');
   const clearButton = document.querySelector('#clear-coordinate');
   const hint = document.querySelector('#map-selection-hint');
-  let selectedCoordinate = null;
-  let selectedMarker = null;
 
   if (!window.maplibregl) {
     status.innerHTML = '<i></i> MAP ENGINE UNAVAILABLE';
@@ -133,49 +128,49 @@ function renderMap() {
   });
 
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
-  const formatCoordinate = (value, positive, negative) =>
-    `${Math.abs(value).toFixed(5)}° ${value >= 0 ? positive : negative}`;
-
-  const clearSelection = () => {
-    selectedCoordinate = null;
-    if (selectedMarker) selectedMarker.remove();
-    selectedMarker = null;
-    targetReadout.textContent = 'NO TARGET SELECTED';
-    targetHint.textContent = 'SELECT A POINT ON THE MAP';
-    confirmButton.disabled = true;
+  let selectedCountry = null;
+  const clearCountry = () => {
+    selectedCountry = null;
+    if (map.getLayer('selected-country-fill')) map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], '']);
+    targetReadout.textContent = 'GLOBAL POPULAR STATIONS';
+    targetHint.textContent = 'TAP A COUNTRY TO FILTER STATIONS';
     clearButton.disabled = true;
+    hint.textContent = 'GLOBAL DIRECTORY // TAP A COUNTRY TO LOCK AND SCAN';
+    loadMapStations(map, status, true);
   };
-
-  const setSelection = (lngLat) => {
-    selectedCoordinate = { latitude: lngLat.lat, longitude: lngLat.lng };
-    if (selectedMarker) selectedMarker.remove();
-    const markerElement = document.createElement('div');
-    markerElement.className = 'coordinate-marker';
-    selectedMarker = new maplibregl.Marker({ element: markerElement, anchor: 'center' })
-      .setLngLat([lngLat.lng, lngLat.lat]).addTo(map);
-    targetReadout.textContent = `${formatCoordinate(lngLat.lat, 'N', 'S')} // ${formatCoordinate(lngLat.lng, 'E', 'W')}`;
-    targetHint.textContent = 'COORDINATE LOCKED // TAP MAP TO REPOSITION';
-    confirmButton.disabled = false;
+  const setCountry = (feature) => {
+    const props = feature.properties || {};
+    const iso2 = String(props.iso2 || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(iso2)) { hint.textContent = 'COUNTRY CODE UNAVAILABLE // SELECT ANOTHER COUNTRY'; return; }
+    selectedCountry = { code: iso2, name: props.name || iso2 };
+    map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], iso2]);
+    targetReadout.textContent = selectedCountry.name.toUpperCase();
+    targetHint.textContent = `COUNTRY LOCKED // ISO ${iso2}`;
     clearButton.disabled = false;
-    hint.textContent = 'COORDINATE LOCKED // TAP ANYWHERE TO REPOSITION';
+    hint.textContent = `COUNTRY LOCKED: ${selectedCountry.name.toUpperCase()} // SCANNING DIRECTORY…`;
+    const bounds = new maplibregl.LngLatBounds();
+    const walk = coordinates => {
+      if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') bounds.extend(coordinates);
+      else coordinates.forEach(walk);
+    };
+    walk(feature.geometry.coordinates);
+    map.fitBounds(bounds, { padding: 34, maxZoom: 5.5, duration: 900 });
+    scanCountryStations(map, status, selectedCountry);
   };
 
   map.on('load', () => {
     status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
     map.resize();
+    loadCountryBoundaries(map, status);
     loadMapStations(map, status);
   });
   map.on('zoom', () => {
     document.querySelector('#map-zoom-readout').textContent = `ZOOM ${map.getZoom().toFixed(1)}X`;
   });
-  map.on('moveend', () => scheduleMapStationScan(map, status));
   map.on('click', event => {
-    if (map.getZoom() < 4.5) {
-      map.flyTo({ center: event.lngLat, zoom: 5.2, duration: 1100, essential: true });
-      hint.textContent = 'REGION ACQUIRED // REFINING POSITION…';
-      return;
-    }
-    setSelection(event.lngLat);
+    const countries = map.getLayer('country-fill') ? map.queryRenderedFeatures(event.point, { layers: ['country-fill'] }) : [];
+    if (countries.length) { setCountry(countries[0]); return; }
+    hint.textContent = 'NO COUNTRY BOUNDARY HERE // SELECT A COUNTRY AREA';
   });
 
   document.querySelector('#map-zoom-in').addEventListener('click', () =>
@@ -183,20 +178,12 @@ function renderMap() {
   document.querySelector('#map-zoom-out').addEventListener('click', () =>
     map.zoomTo(Math.max(1, map.getZoom() - 1), { duration: 450 }));
   document.querySelector('#map-zoom-reset').addEventListener('click', () => {
-    clearSelection();
+    clearCountry();
     map.flyTo({ center: [15, 18], zoom: 1.45, duration: 800 });
-    hint.textContent = 'TAP A REGION TO APPROACH // TAP AGAIN TO FIX COORDINATES';
   });
-  clearButton.addEventListener('click', clearSelection);
-  confirmButton.addEventListener('click', () => {
-    if (!selectedCoordinate) return;
-    const { latitude, longitude } = selectedCoordinate;
-    targetHint.textContent = 'LOCATION CONFIRMED // READY FOR STATION SEARCH';
-    hint.textContent = 'TARGET COORDINATES CONFIRMED';
-    confirmButton.textContent = 'LOCATION CONFIRMED';
-    confirmButton.disabled = true;
-    screenName.textContent = 'SYS://MAP/TARGET';
-    console.info('SIGNAL//LOST selected coordinates', { latitude, longitude });
+  clearButton.addEventListener('click', () => {
+    clearCountry();
+    map.flyTo({ center: [15, 18], zoom: 1.45, duration: 800 });
   });
   map.on('error', event => {
     if (event?.error) {
@@ -335,71 +322,88 @@ async function fetchDirectory(path) {
 }
 
 let mapStationMarkers = [];
-let mapScanTimer = null;
 let lastMapScanAt = 0;
 let mapScanSequence = 0;
+const COUNTRY_DATA_URL = 'https://raw.githubusercontent.com/pasteq7/world-geo-data/main/countries.json';
 
-async function loadMapStations(map, statusNode) {
-  await scanMapViewport(map, statusNode, true);
+async function loadCountryBoundaries(map, statusNode) {
+  try {
+    const response = await fetch(COUNTRY_DATA_URL, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`Country data HTTP ${response.status}`);
+    const records = await response.json();
+    const features = records.filter(country => country.id && country.countryGeometry).map(country => ({
+      type: 'Feature', properties: { iso2: country.id, name: country.country }, geometry: country.countryGeometry,
+    }));
+    map.addSource('country-boundaries', { type: 'geojson', data: { type: 'FeatureCollection', features } });
+    map.addLayer({ id: 'country-fill', type: 'fill', source: 'country-boundaries', paint: { 'fill-color': '#8fcf8c', 'fill-opacity': 0.025 } });
+    map.addLayer({ id: 'country-outline', type: 'line', source: 'country-boundaries', paint: { 'line-color': '#8fcf8c', 'line-width': 0.55, 'line-opacity': 0.30 } });
+    map.addLayer({ id: 'selected-country-fill', type: 'fill', source: 'country-boundaries', filter: ['==', ['get', 'iso2'], ''], paint: { 'fill-color': '#c8ffd0', 'fill-opacity': 0.22 } });
+    map.on('mouseenter', 'country-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'country-fill', () => { map.getCanvas().style.cursor = ''; });
+  } catch (error) {
+    if (statusNode) statusNode.innerHTML = '<i></i> COUNTRY DATA UNAVAILABLE';
+    const hint = document.querySelector('#map-selection-hint');
+    if (hint) hint.textContent = 'COUNTRY BOUNDARIES COULD NOT LOAD // GLOBAL STATIONS REMAIN AVAILABLE';
+  }
 }
 
-function scheduleMapStationScan(map, statusNode) {
-  clearTimeout(mapScanTimer);
-  mapScanTimer = setTimeout(() => {
-    const delay = Math.max(0, MAP_SCAN_MIN_INTERVAL_MS - (Date.now() - lastMapScanAt));
-    mapScanTimer = setTimeout(() => scanMapViewport(map, statusNode), delay);
-  }, MAP_SCAN_DEBOUNCE_MS);
-}
-
-function getMapSearchRegion(bounds) {
-  const center = bounds.getCenter();
-  const rad = n => n * Math.PI / 180;
-  const distance = (lng, lat) => {
-    const dLat = rad(lat - center.lat), dLng = rad(lng - center.lng);
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(center.lat)) * Math.cos(rad(lat)) * Math.sin(dLng / 2) ** 2;
-    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-  };
-  const radius = Math.min(20000, Math.max(100, Math.ceil(Math.max(distance(bounds.getWest(), bounds.getSouth()), distance(bounds.getWest(), bounds.getNorth()), distance(bounds.getEast(), bounds.getSouth()), distance(bounds.getEast(), bounds.getNorth())) / 100) * 100));
-  return { lat: center.lat, lng: center.lng, radius };
-}
-
-async function scanMapViewport(map, statusNode, initial = false) {
-  const countNode = document.querySelector('#mapped-station-count');
-  const activeNode = document.querySelector('#active-signal-count');
-  const bounds = map.getBounds(), region = getMapSearchRegion(bounds);
-  const worldView = map.getZoom() < 3;
-  const key = worldView ? 'global-sample' : [region.lat.toFixed(1), region.lng.toFixed(1), Math.round(region.radius / 100)].join(':');
-  const cached = mapScanCache.get(key);
-  if (cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
-    renderMapStationMarkers(map, cached.stations);
-    if (countNode) countNode.textContent = String(cached.stations.length);
-    if (activeNode) activeNode.textContent = String(cached.stations.length);
-    if (statusNode) statusNode.innerHTML = '<i></i> REGION CACHE // READY';
+async function loadMapStations(map, statusNode, force = false) {
+  const cached = mapScanCache.get('global');
+  if (!force && cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
+    renderMapStationMarkers(map, cached.stations); updateMapStationCount(cached.stations.length);
+    if (statusNode) statusNode.innerHTML = '<i></i> GLOBAL CACHE // READY';
     return;
   }
-  if (!initial && Date.now() - lastMapScanAt < MAP_SCAN_MIN_INTERVAL_MS) return;
+  await scanMapDirectory(map, statusNode, null);
+}
+
+async function scanCountryStations(map, statusNode, country) {
+  const cached = mapScanCache.get(`country:${country.code}`);
+  if (cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
+    renderMapStationMarkers(map, cached.stations); updateMapStationCount(cached.stations.length);
+    if (statusNode) statusNode.innerHTML = `<i></i> ${country.code} CACHE // READY`;
+    return;
+  }
+  await scanMapDirectory(map, statusNode, country);
+}
+
+async function scanMapDirectory(map, statusNode, country) {
+  const remaining = MAP_SCAN_MIN_INTERVAL_MS - (Date.now() - lastMapScanAt);
+  if (remaining > 0) {
+    if (statusNode) statusNode.innerHTML = '<i></i> SCAN COOLDOWN // PLEASE WAIT';
+    setTimeout(() => country ? scanCountryStations(map, statusNode, country) : loadMapStations(map, statusNode, true), remaining);
+    return;
+  }
   lastMapScanAt = Date.now();
   const requestId = ++mapScanSequence;
-  if (statusNode) statusNode.innerHTML = '<i></i> SCANNING REGION…';
-  if (countNode) countNode.textContent = '…';
-  const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', has_geo_info: 'true', order: 'clickcount', reverse: 'true', limit: worldView ? '300' : '500' });
-  if (!worldView) { query.set('geo_lat', region.lat.toFixed(5)); query.set('geo_long', region.lng.toFixed(5)); query.set('geo_distance', String(region.radius * 1000)); }
+  if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `SCANNING ${country.code}` : 'SCANNING GLOBAL DIRECTORY'}…`;
+  const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', has_geo_info: 'true', order: 'clickcount', reverse: 'true', limit: country ? '500' : '300' });
+  if (country) query.set('countrycode', country.code);
   try {
-    // Do not fail over after a rate limit: one host and one request per scan.
     const response = await fetch(`${API_SERVERS[0]}/json/stations/search?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(16000) });
-    if (response.status === 429) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY RATE LIMIT // PAUSED'; return; }
+    if (response.status === 429) {
+      if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY RATE LIMIT // PAUSED';
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) lastMapScanAt = Date.now() + Math.min(retryAfter * 1000, 300000) - MAP_SCAN_MIN_INTERVAL_MS;
+      return;
+    }
     if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
     const stations = await response.json();
     if (requestId !== mapScanSequence || !document.querySelector('#signal-map')) return;
-    const west = bounds.getWest(), east = bounds.getEast(), south = bounds.getSouth(), north = bounds.getNorth();
-    const located = stations.filter(s => { const lat = Number(s.geo_lat), lng = Number(s.geo_long); return s.stationuuid && s.url_resolved?.startsWith('https://') && Number.isFinite(lat) && Number.isFinite(lng) && (worldView || (lat >= south && lat <= north && lng >= west && lng <= east)); });
-    mapScanCache.set(key, { time: Date.now(), stations: located });
-    if (mapScanCache.size > 24) mapScanCache.delete(mapScanCache.keys().next().value);
-    renderMapStationMarkers(map, located);
-    if (countNode) countNode.textContent = String(located.length);
-    if (activeNode) activeNode.textContent = String(located.length);
-    if (statusNode) statusNode.innerHTML = `<i></i> ${worldView ? 'GLOBAL SAMPLE' : 'REGION SCAN COMPLETE'}`;
+    const located = stations.filter(station => station.stationuuid && station.url_resolved?.startsWith('https://') && Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long)));
+    mapScanCache.set(country ? `country:${country.code}` : 'global', { time: Date.now(), stations: located });
+    if (mapScanCache.size > 80) { const first = mapScanCache.keys().next().value; if (first !== 'global') mapScanCache.delete(first); }
+    renderMapStationMarkers(map, located); updateMapStationCount(located.length);
+    if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `${country.code} COUNTRY SCAN COMPLETE` : 'GLOBAL SAMPLE READY'}`;
+    const hint = document.querySelector('#map-selection-hint');
+    if (hint) hint.textContent = country ? `${country.name.toUpperCase()} // ${located.length} GEO-LOCATED HTTPS STATIONS` : 'GLOBAL POPULAR STATIONS // TAP A COUNTRY TO FILTER';
   } catch (error) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE'; }
+}
+
+function updateMapStationCount(count) {
+  const countNode = document.querySelector('#mapped-station-count'), activeNode = document.querySelector('#active-signal-count');
+  if (countNode) countNode.textContent = String(count);
+  if (activeNode) activeNode.textContent = String(count);
 }
 
 function renderMapStationMarkers(map, stations) {
@@ -417,6 +421,7 @@ function renderMapStationMarkers(map, stations) {
     mapStationMarkers.push(marker);
   });
 }
+
 function interceptStation(station) {
   candidates = [station];
   activeIndex = -1;
