@@ -29,7 +29,7 @@ Open `index.html` directly in a browser, or serve the repository locally with an
 
 ## Data source
 
-The initial station directory is planned to use [Radio Browser](https://www.radio-browser.info/). Review its API guidance and usage requirements before production integration.
+The MAP and RECEIVER modules use [Radio Browser](https://www.radio-browser.info/). SCANNER can also query [Online Radios](https://www.onlineradios.app/radio-api), a separate HTTPS-only internet-radio directory API. Online Radios attribution is displayed in the SCANNER module. The Icecast Yellow Pages is not currently integrated because its documented interface is a server-side listing mechanism, not a ready-to-use public JSON search API.
 
 ## Deployment
 
