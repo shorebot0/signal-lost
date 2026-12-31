@@ -15,7 +15,7 @@ let scanToken = 0;
 let directoryOptionsLoaded = false;
 
 const moduleCopy = {
-  SCANNER: 'STATION DISCOVERY WILL BE CONNECTED AFTER THE RECEIVER TEST',
+  SCANNER: 'GLOBAL DIRECTORY SCANNER',
   ARCHIVE: 'YOUR DISCOVERED TRANSMISSIONS WILL APPEAR HERE',
   SYSTEM: 'APPLICATION CONFIGURATION NOT YET AVAILABLE',
 };
@@ -30,19 +30,7 @@ function showSection(section) {
 
   if (section === 'MAP') {
     audio.pause();
-    screenContent.innerHTML = `
-      <div class="map-placeholder">
-        <div class="map-grid"></div>
-        <span class="crosshair crosshair-one"></span><span class="crosshair crosshair-two"></span>
-        <div class="map-message">
-          <span class="eyebrow">GLOBAL NETWORK</span>
-          <h2>AWAITING SIGNAL DATA</h2>
-          <p>TACTICAL MAP MODULE NOT YET CONNECTED</p>
-          <span class="cursor">_</span>
-        </div>
-        <span class="map-coordinate coordinate-one">GEO://WORLD</span>
-        <span class="map-coordinate coordinate-two">GEO SCAN: STANDBY</span>
-      </div>`;
+    renderMap();
     return;
   }
   if (section === 'RECEIVER') {
@@ -55,6 +43,50 @@ function showSection(section) {
       <h2>${section}</h2>
       <p>${moduleCopy[section]}</p>
     </div>`;
+}
+
+
+function renderMap() {
+  screenContent.innerHTML = `
+    <div class="map-console">
+      <div class="map-toolbar">
+        <div><span class="eyebrow">GLOBAL NETWORK // CARTOGRAPHIC VIEW</span><strong>WORLDWIDE FREQUENCY FIELD</strong></div>
+        <span class="map-live"><i></i> DIRECTORY LINK STANDBY</span>
+      </div>
+      <div class="tactical-map" id="tactical-map">
+        <div class="map-grid"></div>
+        <div class="map-crosshair map-crosshair-a"></div><div class="map-crosshair map-crosshair-b"></div>
+        <div class="map-coordinates map-coordinates-top">LAT 90°N <span>GLOBAL / 2D</span> 90°S</div>
+        <svg class="world-graphic" viewBox="0 0 900 440" role="img" aria-label="Stylized world map silhouette">
+          <g class="landmass">
+            <path d="M83 104l31-24 49-7 25 13 30-2 24 20-8 20-26 8-12 25-22 8-9 31-20 7-9 34-22 12-17-22-7-29-20-19-5-34-17-14z"/>
+            <path d="M218 242l24 7 20 24-3 35-17 34-8 39-17 27-13-22-3-37-13-29 5-36z"/>
+            <path d="M386 92l25-20 43 4 19 14 35-4 31 16-6 21-31 7-13 21-24-4-17 20-28-6-10-22-21-9-16-20z"/>
+            <path d="M434 173l33-17 36 11 23 29-6 38-18 32-12 48-23 33-21-15-10-36-20-31-4-45z"/>
+            <path d="M520 93l43-19 49 8 22 17 43-2 37 22 39 4 28 25-17 22-36-3-21 21-31-7-21 17-24-12-19 12-26-17-22 5-22-25-25-8-14-27z"/>
+            <path d="M706 274l28-13 32 9 19 25-13 24-34 8-26-17z"/>
+            <path d="M780 342l13-7 12 12-8 13-15-4z"/>
+          </g>
+          <g class="map-graticule"><path d="M0 220H900M450 0V440M0 110H900M0 330H900M225 0V440M675 0V440"/></g>
+        </svg>
+        <div class="map-origin"><span class="origin-ring"></span><span>NETWORK ORIGIN</span></div>
+        <div class="map-corner map-corner-bl">PROJECTION: EQUIRECTANGULAR<br>DATA: RADIO BROWSER</div>
+        <div class="map-corner map-corner-br">GEO NODES: PENDING<br>LAST SYNC: NOT CONNECTED</div>
+        <div class="map-zoom"><button type="button" id="map-zoom-in" aria-label="Zoom map in">+</button><button type="button" id="map-zoom-out" aria-label="Zoom map out">−</button><button type="button" id="map-zoom-reset" aria-label="Reset map zoom">1:1</button></div>
+      </div>
+      <div class="map-data-row">
+        <div class="map-data-cell"><span>STATIONS MAPPED</span><strong>—</strong><small>GEO DATA NOT LOADED</small></div>
+        <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong>—</strong><small>AWAITING DIRECTORY</small></div>
+        <div class="map-data-cell"><span>GLOBAL COVERAGE</span><strong>UNKNOWN</strong><small>NO LOCATION CLAIMS</small></div>
+      </div>
+      <div class="map-legend"><span><i class="legend-dot"></i> VERIFIED STATION NODE</span><span><i class="legend-ring"></i> CURRENT RECEIVER</span><span class="legend-note">MAP RENDERER // FIELD UI PREVIEW</span></div>
+    </div>`;
+  let zoom = 1;
+  const graphic = document.querySelector('.world-graphic');
+  const applyZoom = () => { graphic.style.transform = `scale(${zoom})`; };
+  document.querySelector('#map-zoom-in').addEventListener('click', () => { zoom = Math.min(1.7, +(zoom + .15).toFixed(2)); applyZoom(); });
+  document.querySelector('#map-zoom-out').addEventListener('click', () => { zoom = Math.max(.7, +(zoom - .15).toFixed(2)); applyZoom(); });
+  document.querySelector('#map-zoom-reset').addEventListener('click', () => { zoom = 1; applyZoom(); });
 }
 
 function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
