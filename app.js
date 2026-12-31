@@ -131,18 +131,22 @@ function renderMap() {
   let selectedCountry = null;
   const clearCountry = () => {
     selectedCountry = null;
+    mapScanSequence++;
+    clearTimeout(mapScanPendingTimer);
     if (map.getLayer('selected-country-fill')) map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], '']);
     targetReadout.textContent = 'GLOBAL POPULAR STATIONS';
     targetHint.textContent = 'TAP A COUNTRY TO FILTER STATIONS';
     clearButton.disabled = true;
     hint.textContent = 'GLOBAL DIRECTORY // TAP A COUNTRY TO LOCK AND SCAN';
-    loadMapStations(map, status, true);
+    loadMapStations(map, status);
   };
   const setCountry = (feature) => {
     const props = feature.properties || {};
     const iso2 = String(props.iso2 || '').toUpperCase();
     if (!/^[A-Z]{2}$/.test(iso2)) { hint.textContent = 'COUNTRY CODE UNAVAILABLE // SELECT ANOTHER COUNTRY'; return; }
     selectedCountry = { code: iso2, name: props.name || iso2 };
+    mapScanSequence++;
+    clearTimeout(mapScanPendingTimer);
     map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], iso2]);
     targetReadout.textContent = selectedCountry.name.toUpperCase();
     targetHint.textContent = `COUNTRY LOCKED // ISO ${iso2}`;
@@ -324,6 +328,7 @@ async function fetchDirectory(path) {
 let mapStationMarkers = [];
 let lastMapScanAt = 0;
 let mapScanSequence = 0;
+let mapScanPendingTimer = null;
 const COUNTRY_DATA_URL = 'https://raw.githubusercontent.com/pasteq7/world-geo-data/main/countries.json';
 
 async function loadCountryBoundaries(map, statusNode) {
@@ -371,7 +376,8 @@ async function scanMapDirectory(map, statusNode, country) {
   const remaining = MAP_SCAN_MIN_INTERVAL_MS - (Date.now() - lastMapScanAt);
   if (remaining > 0) {
     if (statusNode) statusNode.innerHTML = '<i></i> SCAN COOLDOWN // PLEASE WAIT';
-    setTimeout(() => country ? scanCountryStations(map, statusNode, country) : loadMapStations(map, statusNode, true), remaining);
+    clearTimeout(mapScanPendingTimer);
+    mapScanPendingTimer = setTimeout(() => country ? scanCountryStations(map, statusNode, country) : loadMapStations(map, statusNode), remaining);
     return;
   }
   lastMapScanAt = Date.now();
