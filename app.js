@@ -834,7 +834,9 @@ function startVisualizer() {
   const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
   const bars = 48;
   const draw = () => {
-    if (!document.querySelector('#signal-visualizer')) { analyzerFrame = 0; return; }
+    const currentCanvas = document.querySelector('#signal-visualizer');
+    if (!currentCanvas) { analyzerFrame = 0; return; }
+    if (currentCanvas !== canvas) { analyzerFrame = 0; startVisualizer(); return; }
     const width = canvas.width, height = canvas.height;
     ctx.fillStyle = '#020803';
     ctx.fillRect(0, 0, width, height);
