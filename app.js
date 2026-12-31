@@ -13,6 +13,10 @@ let candidates = [];
 let activeIndex = -1;
 let scanToken = 0;
 let directoryOptionsLoaded = false;
+const MAP_SCAN_DEBOUNCE_MS = 1800;
+const MAP_SCAN_MIN_INTERVAL_MS = 12000;
+const MAP_SCAN_CACHE_TTL_MS = 600000;
+const mapScanCache = new Map();
 
 const moduleCopy = {
   SCANNER: 'GLOBAL DIRECTORY SCANNER',
@@ -164,6 +168,7 @@ function renderMap() {
   map.on('zoom', () => {
     document.querySelector('#map-zoom-readout').textContent = `ZOOM ${map.getZoom().toFixed(1)}X`;
   });
+  map.on('moveend', () => scheduleMapStationScan(map, status));
   map.on('click', event => {
     if (map.getZoom() < 4.5) {
       map.flyTo({ center: event.lngLat, zoom: 5.2, duration: 1100, essential: true });
@@ -329,66 +334,89 @@ async function fetchDirectory(path) {
   throw lastError || new Error('Directory unavailable');
 }
 
+let mapStationMarkers = [];
+let mapScanTimer = null;
+let lastMapScanAt = 0;
+let mapScanSequence = 0;
+
 async function loadMapStations(map, statusNode) {
-  const countNode = document.querySelector('#mapped-station-count');
-  const activeNode = document.querySelector('#active-signal-count');
-  if (countNode) countNode.textContent = '…';
-  const query = new URLSearchParams({
-    hidebroken: 'true', is_https: 'true', has_geo_info: 'true',
-    order: 'clickcount', reverse: 'true', limit: '300',
-  });
-  let stations = [];
-  let lastError;
-  for (const server of API_SERVERS) {
-    try {
-      const response = await fetch(`${server}/json/stations/search?${query}`, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(16000),
-      });
-      if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
-      stations = await response.json();
-      break;
-    } catch (error) { lastError = error; }
-  }
-  if (!stations.length) {
-    if (countNode) countNode.textContent = '0';
-    if (activeNode) activeNode.textContent = '0';
-    if (lastError && statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE';
-    return;
-  }
-
-  const located = stations.filter(station =>
-    station.stationuuid && station.url_resolved?.startsWith('https://') &&
-    Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long))
-  );
-  if (countNode) countNode.textContent = String(located.length);
-  if (activeNode) activeNode.textContent = String(located.length);
-
-  located.forEach(station => {
-    const markerElement = document.createElement('button');
-    markerElement.type = 'button';
-    markerElement.className = 'station-map-marker';
-    markerElement.setAttribute('aria-label', `Open ${station.name || 'radio station'}`);
-    markerElement.innerHTML = '<span></span>';
-    const popupContent = document.createElement('div');
-    popupContent.className = 'station-popup';
-    const name = document.createElement('strong');
-    name.textContent = station.name || 'UNKNOWN STATION';
-    const meta = document.createElement('small');
-    meta.textContent = [station.state, station.country, station.tags?.split(',').slice(0, 2).join(' / ')].filter(Boolean).join(' // ') || 'METADATA UNAVAILABLE';
-    const intercept = document.createElement('button');
-    intercept.type = 'button';
-    intercept.className = 'terminal-button primary';
-    intercept.textContent = 'INTERCEPT SIGNAL';
-    intercept.addEventListener('click', () => interceptStation(station));
-    popupContent.append(name, meta, intercept);
-    const popup = new maplibregl.Popup({ offset: 16, closeButton: true, maxWidth: '260px' }).setDOMContent(popupContent);
-    new maplibregl.Marker({ element: markerElement, anchor: 'center' })
-      .setLngLat([Number(station.geo_long), Number(station.geo_lat)])
-      .setPopup(popup).addTo(map);
-  });
+  await scanMapViewport(map, statusNode, true);
 }
 
+function scheduleMapStationScan(map, statusNode) {
+  clearTimeout(mapScanTimer);
+  mapScanTimer = setTimeout(() => {
+    const delay = Math.max(0, MAP_SCAN_MIN_INTERVAL_MS - (Date.now() - lastMapScanAt));
+    mapScanTimer = setTimeout(() => scanMapViewport(map, statusNode), delay);
+  }, MAP_SCAN_DEBOUNCE_MS);
+}
+
+function getMapSearchRegion(bounds) {
+  const center = bounds.getCenter();
+  const rad = n => n * Math.PI / 180;
+  const distance = (lng, lat) => {
+    const dLat = rad(lat - center.lat), dLng = rad(lng - center.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(center.lat)) * Math.cos(rad(lat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  };
+  const radius = Math.min(20000, Math.max(100, Math.ceil(Math.max(distance(bounds.getWest(), bounds.getSouth()), distance(bounds.getWest(), bounds.getNorth()), distance(bounds.getEast(), bounds.getSouth()), distance(bounds.getEast(), bounds.getNorth())) / 100) * 100));
+  return { lat: center.lat, lng: center.lng, radius };
+}
+
+async function scanMapViewport(map, statusNode, initial = false) {
+  const countNode = document.querySelector('#mapped-station-count');
+  const activeNode = document.querySelector('#active-signal-count');
+  const bounds = map.getBounds(), region = getMapSearchRegion(bounds);
+  const worldView = map.getZoom() < 3;
+  const key = worldView ? 'global-sample' : [region.lat.toFixed(1), region.lng.toFixed(1), Math.round(region.radius / 100)].join(':');
+  const cached = mapScanCache.get(key);
+  if (cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
+    renderMapStationMarkers(map, cached.stations);
+    if (countNode) countNode.textContent = String(cached.stations.length);
+    if (activeNode) activeNode.textContent = String(cached.stations.length);
+    if (statusNode) statusNode.innerHTML = '<i></i> REGION CACHE // READY';
+    return;
+  }
+  if (!initial && Date.now() - lastMapScanAt < MAP_SCAN_MIN_INTERVAL_MS) return;
+  lastMapScanAt = Date.now();
+  const requestId = ++mapScanSequence;
+  if (statusNode) statusNode.innerHTML = '<i></i> SCANNING REGION…';
+  if (countNode) countNode.textContent = '…';
+  const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', has_geo_info: 'true', order: 'clickcount', reverse: 'true', limit: worldView ? '300' : '500' });
+  if (!worldView) { query.set('geo_lat', region.lat.toFixed(5)); query.set('geo_long', region.lng.toFixed(5)); query.set('geo_distance', String(region.radius)); query.set('geo_distance_radius', 'km'); }
+  try {
+    // Do not fail over after a rate limit: one host and one request per scan.
+    const response = await fetch(`${API_SERVERS[0]}/json/stations/search?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(16000) });
+    if (response.status === 429) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY RATE LIMIT // PAUSED'; return; }
+    if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
+    const stations = await response.json();
+    if (requestId !== mapScanSequence || !document.querySelector('#signal-map')) return;
+    const west = bounds.getWest(), east = bounds.getEast(), south = bounds.getSouth(), north = bounds.getNorth();
+    const located = stations.filter(s => { const lat = Number(s.geo_lat), lng = Number(s.geo_long); return s.stationuuid && s.url_resolved?.startsWith('https://') && Number.isFinite(lat) && Number.isFinite(lng) && (worldView || (lat >= south && lat <= north && lng >= west && lng <= east)); });
+    mapScanCache.set(key, { time: Date.now(), stations: located });
+    if (mapScanCache.size > 24) mapScanCache.delete(mapScanCache.keys().next().value);
+    renderMapStationMarkers(map, located);
+    if (countNode) countNode.textContent = String(located.length);
+    if (activeNode) activeNode.textContent = String(located.length);
+    if (statusNode) statusNode.innerHTML = `<i></i> ${worldView ? 'GLOBAL SAMPLE' : 'REGION SCAN COMPLETE'}`;
+  } catch (error) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE'; }
+}
+
+function renderMapStationMarkers(map, stations) {
+  mapStationMarkers.forEach(marker => marker.remove()); mapStationMarkers = [];
+  stations.forEach(station => {
+    const markerElement = document.createElement('button'); markerElement.type = 'button'; markerElement.className = 'station-map-marker';
+    markerElement.setAttribute('aria-label', `Open ${station.name || 'radio station'}`); markerElement.innerHTML = '<span></span>';
+    const popupContent = document.createElement('div'); popupContent.className = 'station-popup';
+    const name = document.createElement('strong'); name.textContent = station.name || 'UNKNOWN STATION';
+    const meta = document.createElement('small'); meta.textContent = [station.state, station.country, station.tags?.split(',').slice(0, 2).join(' / ')].filter(Boolean).join(' // ') || 'METADATA UNAVAILABLE';
+    const intercept = document.createElement('button'); intercept.type = 'button'; intercept.className = 'terminal-button primary'; intercept.textContent = 'INTERCEPT SIGNAL';
+    intercept.addEventListener('click', () => interceptStation(station)); popupContent.append(name, meta, intercept);
+    const popup = new maplibregl.Popup({ offset: 16, closeButton: true, maxWidth: '260px' }).setDOMContent(popupContent);
+    const marker = new maplibregl.Marker({ element: markerElement, anchor: 'center' }).setLngLat([Number(station.geo_long), Number(station.geo_lat)]).setPopup(popup).addTo(map);
+    mapStationMarkers.push(marker);
+  });
+}
 function interceptStation(station) {
   candidates = [station];
   activeIndex = -1;
