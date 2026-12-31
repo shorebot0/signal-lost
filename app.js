@@ -82,11 +82,88 @@ function renderMap() {
       <div class="map-legend"><span><i class="legend-dot"></i> VERIFIED STATION NODE</span><span><i class="legend-ring"></i> CURRENT RECEIVER</span><span class="legend-note">MAP RENDERER // FIELD UI PREVIEW</span></div>
     </div>`;
   let zoom = 1;
+  let panX = 0;
+  let panY = 0;
   const graphic = document.querySelector('.world-graphic');
-  const applyZoom = () => { graphic.style.transform = `scale(${zoom})`; };
-  document.querySelector('#map-zoom-in').addEventListener('click', () => { zoom = Math.min(1.7, +(zoom + .15).toFixed(2)); applyZoom(); });
-  document.querySelector('#map-zoom-out').addEventListener('click', () => { zoom = Math.max(.7, +(zoom - .15).toFixed(2)); applyZoom(); });
-  document.querySelector('#map-zoom-reset').addEventListener('click', () => { zoom = 1; applyZoom(); });
+  const mapSurface = document.querySelector('#tactical-map');
+  const pointers = new Map();
+  let dragOrigin = null;
+  let pinchOrigin = null;
+  const clampZoom = value => Math.max(.7, Math.min(3.2, value));
+  const applyTransform = () => {
+    graphic.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  };
+  const distanceBetween = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const midpointBetween = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  mapSurface.addEventListener('pointerdown', event => {
+    if (event.target.closest('.map-zoom')) return;
+    mapSurface.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    mapSurface.classList.add('is-interacting');
+    if (pointers.size === 1) {
+      dragOrigin = { x: event.clientX - panX, y: event.clientY - panY };
+      pinchOrigin = null;
+    } else if (pointers.size === 2) {
+      const points = [...pointers.values()];
+      pinchOrigin = {
+        distance: distanceBetween(points[0], points[1]),
+        zoom,
+        midpoint: midpointBetween(points[0], points[1]),
+        panX,
+        panY,
+      };
+      dragOrigin = null;
+    }
+  });
+
+  mapSurface.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId)) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1 && dragOrigin) {
+      panX = event.clientX - dragOrigin.x;
+      panY = event.clientY - dragOrigin.y;
+      applyTransform();
+    } else if (pointers.size === 2 && pinchOrigin) {
+      const points = [...pointers.values()];
+      const midpoint = midpointBetween(points[0], points[1]);
+      const distance = distanceBetween(points[0], points[1]);
+      const nextZoom = clampZoom(pinchOrigin.zoom * distance / Math.max(1, pinchOrigin.distance));
+      const rect = mapSurface.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const ratio = nextZoom / pinchOrigin.zoom;
+      panX = midpoint.x - centerX - (pinchOrigin.midpoint.x - centerX - pinchOrigin.panX) * ratio;
+      panY = midpoint.y - centerY - (pinchOrigin.midpoint.y - centerY - pinchOrigin.panY) * ratio;
+      zoom = nextZoom;
+      applyTransform();
+    }
+  });
+
+  const endPointer = event => {
+    pointers.delete(event.pointerId);
+    if (pointers.size === 1) {
+      const remaining = [...pointers.values()][0];
+      dragOrigin = { x: remaining.x - panX, y: remaining.y - panY };
+      pinchOrigin = null;
+    } else if (!pointers.size) {
+      dragOrigin = null;
+      pinchOrigin = null;
+      mapSurface.classList.remove('is-interacting');
+    }
+  };
+  mapSurface.addEventListener('pointerup', endPointer);
+  mapSurface.addEventListener('pointercancel', endPointer);
+  mapSurface.addEventListener('lostpointercapture', endPointer);
+  mapSurface.addEventListener('wheel', event => {
+    event.preventDefault();
+    zoom = clampZoom(zoom * (event.deltaY < 0 ? 1.12 : .89));
+    applyTransform();
+  }, { passive: false });
+
+  document.querySelector('#map-zoom-in').addEventListener('click', () => { zoom = clampZoom(zoom + .15); applyTransform(); });
+  document.querySelector('#map-zoom-out').addEventListener('click', () => { zoom = clampZoom(zoom - .15); applyTransform(); });
+  document.querySelector('#map-zoom-reset').addEventListener('click', () => { zoom = 1; panX = 0; panY = 0; applyTransform(); });
 }
 
 function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
