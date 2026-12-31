@@ -76,8 +76,8 @@ function renderMap() {
         </div>
       </div>
       <div class="map-data-row">
-        <div class="map-data-cell"><span>STATIONS MAPPED</span><strong>—</strong><small>GEO DATA PENDING</small></div>
-        <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong>—</strong><small>AWAITING DIRECTORY</small></div>
+        <div class="map-data-cell"><span>STATIONS MAPPED</span><strong id="mapped-station-count">—</strong><small>GEO-LOCATED TARGETS</small></div>
+        <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong id="active-signal-count">—</strong><small>DIRECTORY SNAPSHOT</small></div>
         <div class="map-data-cell"><span>MAP STATUS</span><strong id="map-status-value">ONLINE</strong><small>OPEN STREET MAP DATA</small></div>
       </div>
       <div class="map-legend"><span><i class="legend-ring"></i> SELECTED COORDINATE</span><span class="legend-note">MAP DATA © OPENSTREETMAP CONTRIBUTORS</span></div>
@@ -159,6 +159,7 @@ function renderMap() {
   map.on('load', () => {
     status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
     map.resize();
+    loadMapStations(map, status);
   });
   map.on('zoom', () => {
     document.querySelector('#map-zoom-readout').textContent = `ZOOM ${map.getZoom().toFixed(1)}X`;
@@ -239,6 +240,14 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
     </div>`;
 
   document.querySelector('#scan-button').addEventListener('click', scanStations);
+  if (candidates.length) {
+    const selector = document.querySelector('#station-select');
+    selector.innerHTML = candidates.map((station, index) =>
+      `<option value="${index}">${escapeHtml(station.name || 'UNKNOWN STATION')}</option>`
+    ).join('');
+    selector.disabled = false;
+    if (activeIndex >= 0) updateStationDisplay();
+  }
   loadDirectoryOptions();
   document.querySelector('#station-select').addEventListener('change', (event) => selectStation(Number(event.target.value), false));
   document.querySelector('#previous-button').addEventListener('click', () => moveStation(-1));
@@ -320,6 +329,73 @@ async function fetchDirectory(path) {
   throw lastError || new Error('Directory unavailable');
 }
 
+async function loadMapStations(map, statusNode) {
+  const countNode = document.querySelector('#mapped-station-count');
+  const activeNode = document.querySelector('#active-signal-count');
+  if (countNode) countNode.textContent = '…';
+  const query = new URLSearchParams({
+    hidebroken: 'true', is_https: 'true', has_geo_info: 'true',
+    order: 'clickcount', reverse: 'true', limit: '300',
+  });
+  let stations = [];
+  let lastError;
+  for (const server of API_SERVERS) {
+    try {
+      const response = await fetch(`${server}/json/stations/search?${query}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(16000),
+      });
+      if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
+      stations = await response.json();
+      break;
+    } catch (error) { lastError = error; }
+  }
+  if (!stations.length) {
+    if (countNode) countNode.textContent = '0';
+    if (activeNode) activeNode.textContent = '0';
+    if (lastError && statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE';
+    return;
+  }
+
+  const located = stations.filter(station =>
+    station.stationuuid && station.url_resolved?.startsWith('https://') &&
+    Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long))
+  );
+  if (countNode) countNode.textContent = String(located.length);
+  if (activeNode) activeNode.textContent = String(located.length);
+
+  located.forEach(station => {
+    const markerElement = document.createElement('button');
+    markerElement.type = 'button';
+    markerElement.className = 'station-map-marker';
+    markerElement.setAttribute('aria-label', `Open ${station.name || 'radio station'}`);
+    markerElement.innerHTML = '<span></span>';
+    const popupContent = document.createElement('div');
+    popupContent.className = 'station-popup';
+    const name = document.createElement('strong');
+    name.textContent = station.name || 'UNKNOWN STATION';
+    const meta = document.createElement('small');
+    meta.textContent = [station.state, station.country, station.tags?.split(',').slice(0, 2).join(' / ')].filter(Boolean).join(' // ') || 'METADATA UNAVAILABLE';
+    const intercept = document.createElement('button');
+    intercept.type = 'button';
+    intercept.className = 'terminal-button primary';
+    intercept.textContent = 'INTERCEPT SIGNAL';
+    intercept.addEventListener('click', () => interceptStation(station));
+    popupContent.append(name, meta, intercept);
+    const popup = new maplibregl.Popup({ offset: 16, closeButton: true, maxWidth: '260px' }).setDOMContent(popupContent);
+    new maplibregl.Marker({ element: markerElement, anchor: 'center' })
+      .setLngLat([Number(station.geo_long), Number(station.geo_lat)])
+      .setPopup(popup).addTo(map);
+  });
+}
+
+function interceptStation(station) {
+  candidates = [station];
+  activeIndex = -1;
+  showSection('RECEIVER');
+  selectStation(0, true);
+}
+
 async function scanStations() {
   const scanButton = document.querySelector('#scan-button');
   if (!scanButton) return;
@@ -392,7 +468,7 @@ async function playStation() {
   const playButton = document.querySelector('#play-button');
   const stopButton = document.querySelector('#stop-button');
   playButton.disabled = true;
-  setReceiverStatus('CONNECTING', 'OPENING INTERNET STREAM…');
+  setReceiverStatus('INTERCEPTING', 'ESTABLISHING CONNECTION TO TRANSMISSION…');
 
   const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(station.stationuuid)}`;
   fetch(clickUrl).catch(() => {});
@@ -402,7 +478,7 @@ async function playStation() {
     await audio.play();
     stopButton.disabled = false;
   } catch (error) {
-    setReceiverStatus('PLAYBACK FAILED', 'THIS STATION REFUSED OR FAILED TO OPEN. TRY ANOTHER TARGET.');
+    setReceiverStatus('INTERCEPTION FAILED', 'THIS STREAM COULD NOT BE OPENED. TRY ANOTHER TARGET.');
     stopButton.disabled = true;
   } finally {
     playButton.disabled = false;
@@ -415,11 +491,11 @@ function stopStation() {
   audio.load();
   const stopButton = document.querySelector('#stop-button');
   if (stopButton) stopButton.disabled = true;
-  setReceiverStatus('STOPPED', 'TRANSMISSION TERMINATED');
+  setReceiverStatus('TRANSMISSION TERMINATED', 'INTERCEPTION ENDED');
 }
 
 audio.addEventListener('playing', () => {
-  setReceiverStatus('RECEIVING', 'STREAM CONNECTED');
+  setReceiverStatus('SIGNAL ACQUIRED', 'RECEIVING TRANSMISSION');
   const stopButton = document.querySelector('#stop-button');
   if (stopButton) stopButton.disabled = false;
 });
