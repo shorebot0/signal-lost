@@ -11,7 +11,7 @@ audio.preload = 'none';
 
 let candidates = [];
 let activeIndex = -1;
-let scanToken = 0;
+let scanToken = 0;\nlet directoryOptionsLoaded = false;
 
 const moduleCopy = {
   SCANNER: 'STATION DISCOVERY WILL BE CONNECTED AFTER THE RECEIVER TEST',
@@ -62,7 +62,7 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
       <div class="receiver-intro">
         <span class="eyebrow">RECEIVER // FIELD TEST 002</span>
         <h2>GLOBAL TRANSMISSION DECK</h2>
-        <p>DISCOVER, SELECT AND INTERCEPT INTERNET RADIO.</p>
+        <p>GLOBAL DISCOVERY // COUNTRY + GENRE FILTERS.</p>
       </div>
       <div class="receiver-readout">
         <span class="readout-label">SIGNAL STATUS</span>
@@ -74,12 +74,12 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
         <strong id="station-name">NO STATION SELECTED</strong>
         <p id="station-meta">Awaiting directory scan.</p>
       </div>
-      <label class="readout-label" for="station-select">AVAILABLE TRANSMISSIONS</label>
+      <div class="directory-filters">\n        <label class="filter-field"><span class="readout-label">COUNTRY</span><select class="station-select" id="country-filter"><option value="">ALL COUNTRIES</option></select></label>\n        <label class="filter-field"><span class="readout-label">GENRE / TAG</span><select class="station-select" id="genre-filter"><option value="">ALL GENRES</option></select></label>\n      </div>\n      <label class="readout-label" for="station-select">AVAILABLE TRANSMISSIONS</label>
       <select class="station-select" id="station-select" disabled>
         <option value="">SCAN TO LOAD STATIONS</option>
       </select>
       <div class="receiver-controls">
-        <button class="terminal-button primary" id="scan-button" type="button">SCAN PHILIPPINE STATIONS</button>
+        <button class="terminal-button primary" id="scan-button" type="button">SCAN GLOBAL DIRECTORY</button>
         <div class="transport-controls">
           <button class="terminal-button" id="previous-button" type="button" disabled>◀ PREVIOUS</button>
           <button class="terminal-button" id="play-button" type="button" disabled>▶ PLAY</button>
@@ -90,7 +90,7 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
       <div class="receiver-footnote">DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS</div>
     </div>`;
 
-  document.querySelector('#scan-button').addEventListener('click', scanStations);
+  document.querySelector('#scan-button').addEventListener('click', scanStations);\n  loadDirectoryOptions();
   document.querySelector('#station-select').addEventListener('change', (event) => selectStation(Number(event.target.value), false));
   document.querySelector('#previous-button').addEventListener('click', () => moveStation(-1));
   document.querySelector('#next-button').addEventListener('click', () => moveStation(1));
@@ -141,7 +141,7 @@ function moveStation(direction) {
   selectStation(next, !audio.paused);
 }
 
-async function scanStations() {
+async function loadDirectoryOptions() {\n  if (directoryOptionsLoaded) return;\n  const countrySelect = document.querySelector('#country-filter');\n  const genreSelect = document.querySelector('#genre-filter');\n  if (!countrySelect || !genreSelect) return;\n  try {\n    const [countries, tags] = await Promise.all([\n      fetchDirectory('/json/countries?order=stationcount&reverse=true').then(r => r.json()),\n      fetchDirectory('/json/tags?order=stationcount&reverse=true&limit=100').then(r => r.json()),\n    ]);\n    countrySelect.innerHTML = '<option value="">ALL COUNTRIES</option>' + countries.filter(x => x.iso_3166_1).map(x => `<option value="${escapeHtml(x.iso_3166_1)}">${escapeHtml(x.name)} (${x.stationcount})</option>`).join('');\n    genreSelect.innerHTML = '<option value="">ALL GENRES</option>' + tags.filter(x => x.name && x.stationcount > 0).map(x => `<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)} (${x.stationcount})</option>`).join('');\n    directoryOptionsLoaded = true;\n  } catch (error) {\n    setReceiverStatus('DIRECTORY LIMITED', 'FILTER LISTS COULD NOT LOAD. YOU CAN STILL SCAN ALL STATIONS.');\n  }\n}\n\nasync function fetchDirectory(path) {\n  let lastError;\n  for (const server of API_SERVERS) {\n    try {\n      const response = await fetch(`${server}${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });\n      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n      return response;\n    } catch (error) { lastError = error; }\n  }\n  throw lastError || new Error('Directory unavailable');\n}\n\nasync function scanStations() {
   const scanButton = document.querySelector('#scan-button');
   if (!scanButton) return;
   const thisScan = ++scanToken;
@@ -193,7 +193,7 @@ async function scanStations() {
   ).join('');
   selector.disabled = false;
   selectStation(0);
-  setReceiverStatus('TARGETS ACQUIRED', `${candidates.length} HTTPS STATIONS FOUND. SELECT A TRANSMISSION.`);
+  setReceiverStatus('TARGETS ACQUIRED', `${candidates.length} HTTPS STATIONS FOUND${country ? ' IN SELECTED COUNTRY' : ' WORLDWIDE'}${tag ? ' FOR SELECTED GENRE' : ''}. SELECT A TRANSMISSION.`);
   const footnote = document.querySelector('.receiver-footnote');
   if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS`;
 }
