@@ -10,7 +10,8 @@ const audio = new Audio();
 audio.preload = 'none';
 
 let candidates = [];
-let activeStation = null;
+let activeIndex = -1;
+let scanToken = 0;
 
 const moduleCopy = {
   SCANNER: 'STATION DISCOVERY WILL BE CONNECTED AFTER THE RECEIVER TEST',
@@ -43,12 +44,10 @@ function showSection(section) {
       </div>`;
     return;
   }
-
   if (section === 'RECEIVER') {
     renderReceiver();
     return;
   }
-
   screenContent.innerHTML = `
     <div class="module-placeholder">
       <span class="eyebrow">MODULE NOT INITIALIZED</span>
@@ -61,39 +60,42 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
   screenContent.innerHTML = `
     <div class="receiver-module">
       <div class="receiver-intro">
-        <span class="eyebrow">RECEIVER // FIELD TEST 001</span>
-        <h2>TEST THE AIRWAVES</h2>
-        <p>SEARCH FOR A VERIFIED HTTPS STREAM IN THE PHILIPPINES.</p>
+        <span class="eyebrow">RECEIVER // FIELD TEST 002</span>
+        <h2>GLOBAL TRANSMISSION DECK</h2>
+        <p>DISCOVER, SELECT AND INTERCEPT INTERNET RADIO.</p>
       </div>
       <div class="receiver-readout">
         <span class="readout-label">SIGNAL STATUS</span>
         <strong id="receiver-status" role="status">STANDBY</strong>
         <p id="receiver-message">${message}</p>
       </div>
-      <div class="station-readout" id="station-readout">
+      <div class="station-readout">
         <span class="readout-label">CURRENT TARGET</span>
         <strong id="station-name">NO STATION SELECTED</strong>
         <p id="station-meta">Awaiting directory scan.</p>
       </div>
+      <label class="readout-label" for="station-select">AVAILABLE TRANSMISSIONS</label>
+      <select class="station-select" id="station-select" disabled>
+        <option value="">SCAN TO LOAD STATIONS</option>
+      </select>
       <div class="receiver-controls">
         <button class="terminal-button primary" id="scan-button" type="button">SCAN PHILIPPINE STATIONS</button>
-        <button class="terminal-button" id="play-button" type="button" disabled>▶ PLAY TRANSMISSION</button>
-        <button class="terminal-button" id="stop-button" type="button" disabled>■ STOP</button>
+        <div class="transport-controls">
+          <button class="terminal-button" id="previous-button" type="button" disabled>◀ PREVIOUS</button>
+          <button class="terminal-button" id="play-button" type="button" disabled>▶ PLAY</button>
+          <button class="terminal-button" id="next-button" type="button" disabled>NEXT ▶</button>
+        </div>
+        <button class="terminal-button" id="stop-button" type="button" disabled>■ STOP TRANSMISSION</button>
       </div>
-      <div class="receiver-footnote">DIRECTORY: RADIO BROWSER // STREAMS: HTTPS ONLY</div>
+      <div class="receiver-footnote">DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS</div>
     </div>`;
 
   document.querySelector('#scan-button').addEventListener('click', scanStations);
+  document.querySelector('#station-select').addEventListener('change', (event) => selectStation(Number(event.target.value), false));
+  document.querySelector('#previous-button').addEventListener('click', () => moveStation(-1));
+  document.querySelector('#next-button').addEventListener('click', () => moveStation(1));
   document.querySelector('#play-button').addEventListener('click', playStation);
   document.querySelector('#stop-button').addEventListener('click', stopStation);
-  audio.onplaying = () => setReceiverStatus('RECEIVING', 'STREAM CONNECTED');
-  audio.onwaiting = () => setReceiverStatus('BUFFERING', 'WAITING FOR AUDIO DATA');
-  audio.onstalled = () => setReceiverStatus('BUFFERING', 'STREAM STALLED — WAITING');
-  audio.onerror = () => setReceiverStatus('SIGNAL LOST', 'THIS STREAM COULD NOT BE PLAYED. SCAN AGAIN TO TRY ANOTHER.');
-  audio.onpause = () => {
-    const status = document.querySelector('#receiver-status');
-    if (status && status.textContent === 'RECEIVING') setReceiverStatus('PAUSED', 'TRANSMISSION PAUSED');
-  };
 }
 
 function setReceiverStatus(status, message) {
@@ -103,29 +105,60 @@ function setReceiverStatus(status, message) {
   if (messageNode) messageNode.textContent = message;
 }
 
+function updateStationDisplay() {
+  const station = candidates[activeIndex];
+  if (!station) return;
+  document.querySelector('#station-name').textContent = station.name || 'UNKNOWN STATION';
+  document.querySelector('#station-meta').textContent = [
+    station.state, station.country, station.language,
+    station.codec, station.bitrate ? `${station.bitrate} KBPS` : null,
+  ].filter(Boolean).join(' // ') || 'METADATA UNAVAILABLE';
+  const selector = document.querySelector('#station-select');
+  if (selector) selector.value = String(activeIndex);
+  document.querySelector('#previous-button').disabled = candidates.length < 2;
+  document.querySelector('#next-button').disabled = candidates.length < 2;
+  document.querySelector('#play-button').disabled = false;
+  document.querySelector('#stop-button').disabled = audio.paused;
+}
+
+function selectStation(index, autoplay = false) {
+  if (!Number.isInteger(index) || index < 0 || index >= candidates.length) return;
+  const changed = index !== activeIndex;
+  activeIndex = index;
+  if (changed) {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    setReceiverStatus('TARGET SELECTED', 'READY TO INTERCEPT THIS TRANSMISSION.');
+  }
+  updateStationDisplay();
+  if (autoplay) playStation();
+}
+
+function moveStation(direction) {
+  if (!candidates.length) return;
+  const next = (activeIndex + direction + candidates.length) % candidates.length;
+  selectStation(next, !audio.paused);
+}
+
 async function scanStations() {
   const scanButton = document.querySelector('#scan-button');
-  const playButton = document.querySelector('#play-button');
   if (!scanButton) return;
-
+  const thisScan = ++scanToken;
   scanButton.disabled = true;
-  playButton.disabled = true;
+  document.querySelector('#station-select').disabled = true;
+  document.querySelector('#play-button').disabled = true;
   setReceiverStatus('SCANNING', 'QUERYING RADIO BROWSER DIRECTORY…');
   candidates = [];
-  activeStation = null;
+  activeIndex = -1;
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
 
   const query = new URLSearchParams({
-    countrycode: 'PH',
-    hidebroken: 'true',
-    is_https: 'true',
-    order: 'clickcount',
-    reverse: 'true',
-    limit: '20',
+    countrycode: 'PH', hidebroken: 'true', is_https: 'true',
+    order: 'clickcount', reverse: 'true', limit: '30',
   });
-
   let lastError;
   for (const server of API_SERVERS) {
     try {
@@ -135,46 +168,60 @@ async function scanStations() {
       });
       if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
       const stations = await response.json();
-      candidates = stations.filter((station) => station.stationuuid && station.url_resolved?.startsWith('https://'));
+      candidates = stations.filter((station) =>
+        station.stationuuid && station.url_resolved?.startsWith('https://')
+      );
       if (candidates.length) break;
     } catch (error) {
       lastError = error;
     }
   }
-
+  if (thisScan !== scanToken || !document.querySelector('#scan-button')) return;
   scanButton.disabled = false;
+
+  const selector = document.querySelector('#station-select');
   if (!candidates.length) {
-    setReceiverStatus('NO SIGNAL', lastError ? 'DIRECTORY UNREACHABLE OR NO HTTPS STATIONS FOUND. CHECK CONNECTION AND RETRY.' : 'NO HTTPS STATIONS FOUND IN THIS DIRECTORY QUERY.');
+    selector.innerHTML = '<option value="">NO STATIONS FOUND</option>';
+    setReceiverStatus('NO SIGNAL', lastError
+      ? 'DIRECTORY UNREACHABLE. CHECK CONNECTION AND RETRY.'
+      : 'NO HTTPS STATIONS FOUND. TRY AGAIN LATER.');
     return;
   }
 
-  activeStation = candidates[0];
-  const name = document.querySelector('#station-name');
-  const meta = document.querySelector('#station-meta');
-  name.textContent = activeStation.name || 'UNKNOWN STATION';
-  meta.textContent = [activeStation.state, activeStation.country, activeStation.codec, activeStation.bitrate ? `${activeStation.bitrate} KBPS` : null]
-    .filter(Boolean).join(' // ');
-  playButton.disabled = false;
-  setReceiverStatus('TARGET ACQUIRED', `${candidates.length} HTTPS STATION(S) FOUND. READY TO INTERCEPT.`);
+  selector.innerHTML = candidates.map((station, index) =>
+    `<option value="${index}">${escapeHtml(station.name || 'UNKNOWN STATION')}</option>`
+  ).join('');
+  selector.disabled = false;
+  selectStation(0);
+  setReceiverStatus('TARGETS ACQUIRED', `${candidates.length} HTTPS STATIONS FOUND. SELECT A TRANSMISSION.`);
+  const footnote = document.querySelector('.receiver-footnote');
+  if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS`;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]);
 }
 
 async function playStation() {
-  if (!activeStation) return;
+  const station = candidates[activeIndex];
+  if (!station) return;
   const playButton = document.querySelector('#play-button');
   const stopButton = document.querySelector('#stop-button');
   playButton.disabled = true;
   setReceiverStatus('CONNECTING', 'OPENING INTERNET STREAM…');
 
-  // Record the station click; playback uses the directory's resolved stream URL.
-  const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(activeStation.stationuuid)}`;
+  const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(station.stationuuid)}`;
   fetch(clickUrl).catch(() => {});
-
-  audio.src = activeStation.url_resolved;
+  audio.pause();
+  audio.src = station.url_resolved;
   try {
     await audio.play();
     stopButton.disabled = false;
   } catch (error) {
-    setReceiverStatus('PLAYBACK BLOCKED', 'TAP PLAY AGAIN OR CHECK WHETHER THIS STATION ALLOWS BROWSER STREAMING.');
+    setReceiverStatus('PLAYBACK FAILED', 'THIS STATION REFUSED OR FAILED TO OPEN. TRY ANOTHER TARGET.');
+    stopButton.disabled = true;
   } finally {
     playButton.disabled = false;
   }
@@ -182,11 +229,31 @@ async function playStation() {
 
 function stopStation() {
   audio.pause();
-  audio.currentTime = 0;
+  audio.removeAttribute('src');
+  audio.load();
   const stopButton = document.querySelector('#stop-button');
   if (stopButton) stopButton.disabled = true;
   setReceiverStatus('STOPPED', 'TRANSMISSION TERMINATED');
 }
+
+audio.addEventListener('playing', () => {
+  setReceiverStatus('RECEIVING', 'STREAM CONNECTED');
+  const stopButton = document.querySelector('#stop-button');
+  if (stopButton) stopButton.disabled = false;
+});
+audio.addEventListener('waiting', () => setReceiverStatus('BUFFERING', 'WAITING FOR AUDIO DATA'));
+audio.addEventListener('stalled', () => setReceiverStatus('BUFFERING', 'STREAM STALLED — WAITING'));
+audio.addEventListener('error', () => {
+  if (activeIndex >= 0) {
+    setReceiverStatus('SIGNAL LOST', 'STREAM ERROR. SELECT ANOTHER STATION OR TRY AGAIN.');
+    const stopButton = document.querySelector('#stop-button');
+    if (stopButton) stopButton.disabled = true;
+  }
+});
+audio.addEventListener('pause', () => {
+  const status = document.querySelector('#receiver-status');
+  if (status && status.textContent === 'RECEIVING') setReceiverStatus('PAUSED', 'TRANSMISSION PAUSED');
+});
 
 navButtons.forEach((button) => button.addEventListener('click', () => showSection(button.dataset.section)));
 navButtons[0]?.setAttribute('aria-pressed', 'true');
