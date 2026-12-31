@@ -6,6 +6,7 @@ const API_SERVERS = [
   'https://all.api.radio-browser.info',
   'https://de1.api.radio-browser.info',
 ];
+const ONLINE_RADIOS_API = 'https://www.onlineradios.app/api/v1';
 const audio = new Audio();
 audio.preload = 'none';
 
@@ -258,6 +259,7 @@ const SCANNER_CHANNELS = {
   NUMBERS: { title: 'NUMBERS & SHORTWAVE', description: 'SEARCH FOR RELATED LIVE WEB STREAMS. ARCHIVAL AUDIO AND SDR SOURCES WILL BE ADDED SEPARATELY.', tags: ['numbers station', 'shortwave', 'shortwave radio'] },
 };
 let scannerChannel = 'ROGUE';
+let scannerSource = 'RADIO_BROWSER';
 let scannerResults = [];
 let scannerSequence = 0;
 
@@ -271,6 +273,10 @@ function renderScanner() {
         <p>INDEPENDENT VOICES // OBSCURE FREQUENCIES // UNUSUAL AUDIO</p>
       </header>
       <div class="scanner-warning">SOURCE LIMITATION // RESULTS ARE LIVE INTERNET RADIO DIRECTORY ENTRIES. NO RF OR SHORTWAVE RECEPTION IS IMPLIED.</div>
+      <div class="scanner-source-select" role="group" aria-label="Directory source">
+        <button type="button" class="scanner-source-option ${scannerSource === 'RADIO_BROWSER' ? 'active' : ''}" data-source="RADIO_BROWSER" aria-pressed="${scannerSource === 'RADIO_BROWSER'}">RADIO BROWSER</button>
+        <button type="button" class="scanner-source-option ${scannerSource === 'ONLINE_RADIOS' ? 'active' : ''}" data-source="ONLINE_RADIOS" aria-pressed="${scannerSource === 'ONLINE_RADIOS'}">ONLINE RADIOS</button>
+      </div>
       <div class="scanner-channels" role="group" aria-label="Transmission category">
         ${Object.entries(SCANNER_CHANNELS).map(([key, item]) => `<button type="button" class="scanner-channel ${key === scannerChannel ? 'active' : ''}" data-channel="${key}" aria-pressed="${key === scannerChannel}"><span>${key}</span><small>${item.title}</small></button>`).join('')}
       </div>
@@ -281,9 +287,14 @@ function renderScanner() {
       <div class="scanner-status" id="scanner-status" role="status">SCANNER STANDBY // SELECT A CHANNEL AND INITIATE SWEEP.</div>
       <div class="scanner-results-heading"><span class="readout-label">INTERCEPT CANDIDATES</span><span id="scanner-result-count">0 FOUND</span></div>
       <div class="scanner-results" id="scanner-results"><div class="scanner-empty">NO TRANSMISSIONS ACQUIRED. INITIATE A SWEEP.</div></div>
-      <footer class="scanner-footnote">DIRECTORY: RADIO BROWSER // HTTPS INTERNET STREAMS ONLY</footer>
+      <footer class="scanner-footnote">RADIO DATA BY <a href="https://www.onlineradios.app/radio-api" target="_blank" rel="noopener noreferrer">ONLINE RADIOS</a> // SCANNER SOURCES: RADIO BROWSER + ONLINE RADIOS // HTTPS STREAMS ONLY</footer>
     </section>`;
 
+  screenContent.querySelectorAll('[data-source]').forEach(button => button.addEventListener('click', () => {
+    scannerSource = button.dataset.source;
+    scannerResults = [];
+    renderScanner();
+  }));
   screenContent.querySelectorAll('[data-channel]').forEach(button => button.addEventListener('click', () => {
     scannerChannel = button.dataset.channel;
     scannerResults = [];
@@ -302,18 +313,40 @@ async function scanBlackChannel() {
   const profile = SCANNER_CHANNELS[scannerChannel];
   button.disabled = true;
   button.textContent = 'SWEEPING…';
-  status.textContent = 'SWEEP IN PROGRESS // QUERYING DIRECTORY TAGS…';
+  status.textContent = `SWEEP IN PROGRESS // QUERYING ${scannerSource === 'ONLINE_RADIOS' ? 'ONLINE RADIOS' : 'RADIO BROWSER'}…`;
   results.innerHTML = '<div class="scanner-empty">SEARCHING UNLISTED FREQUENCIES…</div>';
   try {
-    const responses = await Promise.all(profile.tags.map(async tag => {
-      const query = new URLSearchParams({ tag, hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '35' });
-      const response = await fetchDirectory(`/json/stations/search?${query}`);
-      return response.json();
-    }));
+    let found;
+    if (scannerSource === 'ONLINE_RADIOS') {
+      const responses = await Promise.all(profile.tags.map(async term => {
+        const query = new URLSearchParams({ q: term, hls: 'false', limit: '35' });
+        const response = await fetch(`${ONLINE_RADIOS_API}/stations?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+        if (!response.ok) throw new Error(`Online Radios returned HTTP ${response.status}`);
+        return response.json();
+      }));
+      found = responses.flatMap(payload => payload.stations || []).map(station => ({
+        ...station,
+        stationuuid: `online-radios:${station.id}`,
+        url_resolved: station.stream_url,
+        country: station.country,
+        tags: Array.isArray(station.tags) ? station.tags.join(', ') : '',
+        codec: station.content_type || '',
+        bitrate: null,
+        sourceName: 'ONLINE RADIOS',
+      }));
+    } else {
+      const responses = await Promise.all(profile.tags.map(async tag => {
+        const query = new URLSearchParams({ tag, hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '35' });
+        const response = await fetchDirectory(`/json/stations/search?${query}`);
+        return response.json();
+      }));
+      found = responses.flat();
+    }
     if (sequence !== scannerSequence || !document.querySelector('#scanner-sweep')) return;
     const unique = new Map();
-    responses.flat().forEach(station => {
-      if (station.stationuuid && station.url_resolved?.startsWith('https://')) unique.set(station.stationuuid, station);
+    found.forEach(station => {
+      const id = station.stationuuid || station.stream_url;
+      if (id && station.url_resolved?.startsWith('https://')) unique.set(id, station);
     });
     scannerResults = [...unique.values()].sort((a,b) => (b.clickcount || 0) - (a.clickcount || 0)).slice(0, 80);
     status.textContent = scannerResults.length ? `SWEEP COMPLETE // ${scannerResults.length} LIVE INTERNET STREAMS ACQUIRED.` : 'NO MATCHES // TRY ANOTHER CHANNEL OR RESCAN LATER.';
@@ -341,7 +374,7 @@ function renderScannerResults() {
   }
   results.innerHTML = scannerResults.map((station, index) => `
     <article class="scanner-result">
-      <div class="scanner-result-copy"><span class="scanner-source">LIVE INTERNET STREAM</span><strong>${escapeHtml(station.name || 'UNKNOWN TRANSMISSION')}</strong><small>${escapeHtml([station.country, station.state, station.tags?.split(',').slice(0,3).join(' / '), station.codec, station.bitrate ? station.bitrate + ' KBPS' : ''].filter(Boolean).join(' // ') || 'METADATA LIMITED')}</small></div>
+      <div class="scanner-result-copy"><span class="scanner-source">${escapeHtml(station.sourceName || "RADIO BROWSER")} // LIVE INTERNET STREAM</span><strong>${escapeHtml(station.name || 'UNKNOWN TRANSMISSION')}</strong><small>${escapeHtml([station.country, station.state, station.tags?.split(',').slice(0,3).join(' / '), station.codec, station.bitrate ? station.bitrate + ' KBPS' : ''].filter(Boolean).join(' // ') || 'METADATA LIMITED')}</small></div>
       <button type="button" class="terminal-button scanner-intercept" data-intercept="${index}">INTERCEPT</button>
     </article>`).join('');
   results.querySelectorAll('[data-intercept]').forEach(button => button.addEventListener('click', () => {
@@ -749,10 +782,12 @@ async function playStation() {
   playButton.disabled = true;
   setReceiverStatus('INTERCEPTING', 'ESTABLISHING CONNECTION TO TRANSMISSION…');
 
-  const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(station.stationuuid)}`;
-  fetch(clickUrl).catch(() => {});
+  if (!String(station.stationuuid || '').startsWith('online-radios:')) {
+    const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(station.stationuuid)}`;
+    fetch(clickUrl).catch(() => {});
+  }
   audio.pause();
-  audio.src = station.url_resolved;
+  audio.src = station.url_resolved || station.stream_url;
   try {
     await audio.play();
     stopButton.disabled = false;
