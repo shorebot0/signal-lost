@@ -78,7 +78,7 @@ function renderMap() {
           <small id="target-location-hint">TAP A COUNTRY TO FILTER STATIONS</small>
         </div>
         <div class="coordinate-actions">
-          <select class="station-select country-map-select" id="map-country-select" aria-label="Select country"><option value="">SELECT COUNTRY…</option></select>
+          <div class="map-filter-stack"><select class="station-select country-map-select" id="map-country-select" aria-label="Select country"><option value="">SELECT COUNTRY…</option></select><select class="station-select country-map-select" id="map-state-select" aria-label="Select state or region" disabled><option value="">ALL STATES / REGIONS</option></select></div>
           <button class="terminal-button" id="clear-coordinate" type="button" disabled>UNLOCK</button>
         </div>
       </div>
@@ -100,6 +100,7 @@ function renderMap() {
   const targetHint = document.querySelector('#target-location-hint');
   const clearButton = document.querySelector('#clear-coordinate');
   const countrySelect = document.querySelector('#map-country-select');
+  const stateSelect = document.querySelector('#map-state-select');
   const hint = document.querySelector('#map-selection-hint');
 
   if (!window.maplibregl) {
@@ -149,9 +150,13 @@ function renderMap() {
     }
   });
   let selectedCountry = null;
+  let selectedState = '';
   const clearCountry = () => {
     selectedCountry = null;
     countrySelect.value = '';
+    stateSelect.value = '';
+    stateSelect.disabled = true;
+    selectedState = '';
     mapScanSequence++;
     clearTimeout(mapScanPendingTimer);
     if (map.getLayer('selected-country-fill')) map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], '']);
@@ -161,7 +166,7 @@ function renderMap() {
     hint.textContent = 'GLOBAL DIRECTORY // TAP A COUNTRY TO LOCK AND SCAN';
     loadMapStations(map, status);
   };
-  const selectCountry = (iso2, name, geometry = null) => {
+  const selectCountry = async (iso2, name, geometry = null) => {
     const code = String(iso2 || '').toUpperCase();
     if (!/^[A-Z]{2}$/.test(code)) return;
     selectedCountry = { code, name: name || code };
@@ -172,6 +177,7 @@ function renderMap() {
     targetHint.textContent = `COUNTRY LOCKED // ISO ${code}`;
     clearButton.disabled = false;
     countrySelect.value = code;
+    await loadStateOptions(code, stateSelect);
     hint.textContent = `COUNTRY LOCKED: ${selectedCountry.name.toUpperCase()} // SCANNING DIRECTORY…`;
     if (geometry?.coordinates) {
       const bounds = new maplibregl.LngLatBounds();
@@ -182,7 +188,8 @@ function renderMap() {
       walk(geometry.coordinates);
       if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 34, maxZoom: 5.5, duration: 900 });
     }
-    scanCountryStations(map, status, selectedCountry);
+    selectedState = stateSelect.value || '';
+    scanCountryStations(map, status, selectedCountry, selectedState);
   };
   const setCountry = feature => {
     const props = feature.properties || {};
@@ -195,6 +202,18 @@ function renderMap() {
     map.resize();
     await loadCountryBoundaries(map, status);
     await loadMapCountryOptions(countrySelect);
+    countrySelect.addEventListener('change', async () => {
+      const option = countrySelect.selectedOptions[0];
+      if (!countrySelect.value) return;
+      await loadStateOptions(countrySelect.value, stateSelect);
+      selectCountry(countrySelect.value, option?.textContent?.replace(/ \\(\\d+\\)$/, '') || countrySelect.value);
+    });
+    stateSelect.addEventListener('change', () => {
+      if (selectedCountry) {
+        selectedState = stateSelect.value || '';
+        scanCountryStations(map, status, selectedCountry, selectedState);
+      }
+    });
     if (status.textContent.includes('LOADING')) status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
     await loadMapStations(map, status);
   });
@@ -214,10 +233,6 @@ function renderMap() {
   document.querySelector('#map-zoom-reset').addEventListener('click', () => {
     clearCountry();
     map.flyTo({ center: [15, 18], zoom: 1.45, duration: 800 });
-  });
-  countrySelect.addEventListener('change', () => {
-    const option = countrySelect.selectedOptions[0];
-    if (countrySelect.value) selectCountry(countrySelect.value, option?.textContent?.replace(/ \\(\\d+\\)$/, '') || countrySelect.value);
   });
   clearButton.addEventListener('click', () => {
     clearCountry();
@@ -251,6 +266,7 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
       </div>
       <div class="directory-filters">
         <label class="filter-field"><span class="readout-label">COUNTRY</span><select class="station-select" id="country-filter"><option value="">ALL COUNTRIES</option></select></label>
+        <label class="filter-field"><span class="readout-label">STATE / REGION</span><select class="station-select" id="state-filter" disabled><option value="">ALL STATES / REGIONS</option></select></label>
         <label class="filter-field"><span class="readout-label">GENRE / TAG</span><select class="station-select" id="genre-filter"><option value="">ALL GENRES</option></select></label>
       </div>
       <label class="readout-label" for="station-select">AVAILABLE TRANSMISSIONS</label>
@@ -333,6 +349,7 @@ async function loadDirectoryOptions() {
   if (directoryOptionsLoaded) return;
   const countrySelect = document.querySelector('#country-filter');
   const genreSelect = document.querySelector('#genre-filter');
+  const stateSelect = document.querySelector('#state-filter');
   if (!countrySelect || !genreSelect) return;
   try {
     const [countries, tags] = await Promise.all([
@@ -342,8 +359,27 @@ async function loadDirectoryOptions() {
     countrySelect.innerHTML = '<option value="">ALL COUNTRIES</option>' + countries.filter(x => x.iso_3166_1).map(x => `<option value="${escapeHtml(x.iso_3166_1)}">${escapeHtml(x.name)} (${x.stationcount})</option>`).join('');
     genreSelect.innerHTML = '<option value="">ALL GENRES</option>' + tags.filter(x => x.name && x.stationcount > 0).map(x => `<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)} (${x.stationcount})</option>`).join('');
     directoryOptionsLoaded = true;
+    countrySelect.addEventListener('change', () => loadStateOptions(countrySelect.value, stateSelect));
+    await loadStateOptions(countrySelect.value, stateSelect);
   } catch (error) {
     setReceiverStatus('DIRECTORY LIMITED', 'FILTER LISTS COULD NOT LOAD. YOU CAN STILL SCAN ALL STATIONS.');
+  }
+}
+
+async function loadStateOptions(countryCode, select) {
+  if (!select) return;
+  select.innerHTML = '<option value="">ALL STATES / REGIONS</option>';
+  select.disabled = true;
+  if (!countryCode) return;
+  try {
+    const query = new URLSearchParams({ countrycode: countryCode, hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '500' });
+    const response = await fetchDirectory(`/json/stations/search?${query}`);
+    const stations = await response.json();
+    const states = [...new Set(stations.map(station => String(station.state || '').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+    select.innerHTML = '<option value="">ALL STATES / REGIONS</option>' + states.map(state => `<option value="${escapeHtml(state)}">${escapeHtml(state)}</option>`).join('');
+    select.disabled = states.length === 0;
+  } catch (error) {
+    select.innerHTML = '<option value="">REGION INDEX UNAVAILABLE</option>';
   }
 }
 
@@ -411,23 +447,24 @@ async function loadMapStations(map, statusNode, force = false) {
   await scanMapDirectory(map, statusNode, null);
 }
 
-async function scanCountryStations(map, statusNode, country) {
-  const cached = mapScanCache.get(`country:${country.code}`);
+async function scanCountryStations(map, statusNode, country, state = '') {
+  const cacheKey = `country:${country.code}::${state}`;
+  const cached = mapScanCache.get(cacheKey);
   if (cached && Date.now() - cached.time < MAP_SCAN_CACHE_TTL_MS) {
     renderMapStationMarkers(map, cached.stations); updateMapStationCount(cached.stations.length);
     renderUnlocatedStations(cached.unlocated || []);
     if (statusNode) statusNode.innerHTML = `<i></i> ${country.code} CACHE // READY`;
     return;
   }
-  await scanMapDirectory(map, statusNode, country);
+  await scanMapDirectory(map, statusNode, country, state);
 }
 
-async function scanMapDirectory(map, statusNode, country) {
+async function scanMapDirectory(map, statusNode, country, state = '') {
   const remaining = MAP_SCAN_MIN_INTERVAL_MS - (Date.now() - lastMapScanAt);
   if (remaining > 0) {
     if (statusNode) statusNode.innerHTML = '<i></i> SCAN COOLDOWN // PLEASE WAIT';
     clearTimeout(mapScanPendingTimer);
-    mapScanPendingTimer = setTimeout(() => country ? scanCountryStations(map, statusNode, country) : loadMapStations(map, statusNode), remaining);
+    mapScanPendingTimer = setTimeout(() => country ? scanCountryStations(map, statusNode, country, state) : loadMapStations(map, statusNode), remaining);
     return;
   }
   lastMapScanAt = Date.now();
@@ -435,6 +472,7 @@ async function scanMapDirectory(map, statusNode, country) {
   if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `SCANNING ${country.code}` : 'SCANNING GLOBAL DIRECTORY'}…`;
   const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: country ? '500' : '300' });
   if (country) query.set('countrycode', country.code);
+  if (state) query.set('state', state);
   try {
     const response = await fetch(`${API_SERVERS[0]}/json/stations/search?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(16000) });
     if (response.status === 429) {
@@ -449,13 +487,13 @@ async function scanMapDirectory(map, statusNode, country) {
     const valid = stations.filter(station => station.stationuuid && station.url_resolved?.startsWith('https://'));
     const located = valid.filter(station => Number.isFinite(Number(station.geo_lat)) && Number.isFinite(Number(station.geo_long)));
     const unlocated = valid.filter(station => !Number.isFinite(Number(station.geo_lat)) || !Number.isFinite(Number(station.geo_long)));
-    mapScanCache.set(country ? `country:${country.code}` : 'global', { time: Date.now(), stations: located, unlocated });
+    mapScanCache.set(country ? `country:${country.code}::${state}` : 'global', { time: Date.now(), stations: located, unlocated });
     if (mapScanCache.size > 80) { const first = mapScanCache.keys().next().value; if (first !== 'global') mapScanCache.delete(first); }
     renderMapStationMarkers(map, located); updateMapStationCount(located.length);
     renderUnlocatedStations(unlocated);
     if (statusNode) statusNode.innerHTML = `<i></i> ${country ? `${country.code} COUNTRY SCAN COMPLETE` : 'GLOBAL SAMPLE READY'}`;
     const hint = document.querySelector('#map-selection-hint');
-    if (hint) hint.textContent = country ? `${country.name.toUpperCase()} // ${located.length} MAPPED // ${unlocated.length} UNLOCATED HTTPS STATIONS` : 'GLOBAL POPULAR STATIONS // TAP A COUNTRY TO FILTER';
+    if (hint) hint.textContent = country ? `${country.name.toUpperCase()} ${state ? '// ' + state.toUpperCase() + ' ' : '// '}${located.length} MAPPED // ${unlocated.length} UNLOCATED HTTPS STATIONS` : 'GLOBAL POPULAR STATIONS // TAP A COUNTRY TO FILTER';
   } catch (error) { if (statusNode) statusNode.innerHTML = '<i></i> DIRECTORY UNAVAILABLE'; }
 }
 
@@ -522,13 +560,15 @@ async function scanStations() {
   audio.load();
 
   const country = document.querySelector('#country-filter')?.value || '';
+  const state = document.querySelector('#state-filter')?.value || '';
   const tag = document.querySelector('#genre-filter')?.value || '';
   const query = new URLSearchParams({
     hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: String(RECEIVER_SCAN_LIMIT),
   });
   if (country) query.set('countrycode', country);
+  if (state) query.set('state', state);
   if (tag) query.set('tag', tag);
-  const cacheKey = `${country || '*'}::${tag || '*'}`;
+  const cacheKey = `${country || '*'}::${state || '*'}::${tag || '*'}`;
   const cached = receiverScanCache.get(cacheKey);
   if (cached && Date.now() - cached.time < RECEIVER_SCAN_CACHE_TTL_MS) {
     candidates = cached.stations;
