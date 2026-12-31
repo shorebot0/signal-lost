@@ -113,3 +113,6 @@
 .station-popup small{color:var(--dim);font-size:8px;line-height:1.5}
 .station-popup .terminal-button{min-height:38px;padding:9px;font-size:8px}
 .maplibregl-popup-close-button{padding:3px 7px;color:var(--phosphor)!important;font-size:16px}
+
+/* Country selection and lock state */
+.map-console .coordinate-actions{grid-template-columns:1fr}.map-console .coordinate-actions .terminal-button{min-width:64px}
