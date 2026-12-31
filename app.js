@@ -51,119 +51,153 @@ function renderMap() {
     <div class="map-console">
       <div class="map-toolbar">
         <div><span class="eyebrow">GLOBAL NETWORK // CARTOGRAPHIC VIEW</span><strong>WORLDWIDE FREQUENCY FIELD</strong></div>
-        <span class="map-live"><i></i> DIRECTORY LINK STANDBY</span>
+        <span class="map-live" id="map-link-status"><i></i> CARTOGRAPHIC LINK</span>
       </div>
       <div class="tactical-map" id="tactical-map">
-        <div class="map-grid"></div>
-        <div class="map-crosshair map-crosshair-a"></div><div class="map-crosshair map-crosshair-b"></div>
-        <div class="map-coordinates map-coordinates-top">LAT 90°N <span>GLOBAL / 2D</span> 90°S</div>
-        <svg class="world-graphic" viewBox="0 0 900 440" role="img" aria-label="Stylized world map silhouette">
-          <g class="landmass">
-            <path d="M83 104l31-24 49-7 25 13 30-2 24 20-8 20-26 8-12 25-22 8-9 31-20 7-9 34-22 12-17-22-7-29-20-19-5-34-17-14z"/>
-            <path d="M218 242l24 7 20 24-3 35-17 34-8 39-17 27-13-22-3-37-13-29 5-36z"/>
-            <path d="M386 92l25-20 43 4 19 14 35-4 31 16-6 21-31 7-13 21-24-4-17 20-28-6-10-22-21-9-16-20z"/>
-            <path d="M434 173l33-17 36 11 23 29-6 38-18 32-12 48-23 33-21-15-10-36-20-31-4-45z"/>
-            <path d="M520 93l43-19 49 8 22 17 43-2 37 22 39 4 28 25-17 22-36-3-21 21-31-7-21 17-24-12-19 12-26-17-22 5-22-25-25-8-14-27z"/>
-            <path d="M706 274l28-13 32 9 19 25-13 24-34 8-26-17z"/>
-            <path d="M780 342l13-7 12 12-8 13-15-4z"/>
-          </g>
-          <g class="map-graticule"><path d="M0 220H900M450 0V440M0 110H900M0 330H900M225 0V440M675 0V440"/></g>
-        </svg>
-        <div class="map-origin"><span class="origin-ring"></span><span>NETWORK ORIGIN</span></div>
-        <div class="map-corner map-corner-bl">PROJECTION: EQUIRECTANGULAR<br>DATA: RADIO BROWSER</div>
-        <div class="map-corner map-corner-br">GEO NODES: PENDING<br>LAST SYNC: NOT CONNECTED</div>
-        <div class="map-zoom"><button type="button" id="map-zoom-in" aria-label="Zoom map in">+</button><button type="button" id="map-zoom-out" aria-label="Zoom map out">−</button><button type="button" id="map-zoom-reset" aria-label="Reset map zoom">1:1</button></div>
+        <div id="signal-map" class="signal-map" aria-label="Interactive world map. Tap a region to zoom, then tap a location to select coordinates."></div>
+        <div class="map-coordinates map-coordinates-top"><span id="map-zoom-readout">ZOOM 1.5X</span><span>GLOBAL / 2D</span><span>WGS84</span></div>
+        <div class="map-center-reticle" aria-hidden="true"><i></i></div>
+        <div class="map-zoom">
+          <button type="button" id="map-zoom-in" aria-label="Zoom map in">+</button>
+          <button type="button" id="map-zoom-out" aria-label="Zoom map out">−</button>
+          <button type="button" id="map-zoom-reset" aria-label="Reset map view">WORLD</button>
+        </div>
+        <div class="map-selection-hint" id="map-selection-hint">TAP A REGION TO APPROACH // TAP AGAIN TO FIX COORDINATES</div>
+      </div>
+      <div class="coordinate-console">
+        <div class="coordinate-readout">
+          <span class="readout-label">TARGET COORDINATES // WGS84</span>
+          <strong id="target-coordinates">NO TARGET SELECTED</strong>
+          <small id="target-location-hint">SELECT A POINT ON THE MAP</small>
+        </div>
+        <div class="coordinate-actions">
+          <button class="terminal-button" id="clear-coordinate" type="button" disabled>CLEAR</button>
+          <button class="terminal-button primary" id="confirm-coordinate" type="button" disabled>CONFIRM LOCATION</button>
+        </div>
       </div>
       <div class="map-data-row">
-        <div class="map-data-cell"><span>STATIONS MAPPED</span><strong>—</strong><small>GEO DATA NOT LOADED</small></div>
+        <div class="map-data-cell"><span>STATIONS MAPPED</span><strong>—</strong><small>GEO DATA PENDING</small></div>
         <div class="map-data-cell"><span>ACTIVE SIGNALS</span><strong>—</strong><small>AWAITING DIRECTORY</small></div>
-        <div class="map-data-cell"><span>GLOBAL COVERAGE</span><strong>UNKNOWN</strong><small>NO LOCATION CLAIMS</small></div>
+        <div class="map-data-cell"><span>MAP STATUS</span><strong id="map-status-value">ONLINE</strong><small>OPEN STREET MAP DATA</small></div>
       </div>
-      <div class="map-legend"><span><i class="legend-dot"></i> VERIFIED STATION NODE</span><span><i class="legend-ring"></i> CURRENT RECEIVER</span><span class="legend-note">MAP RENDERER // FIELD UI PREVIEW</span></div>
+      <div class="map-legend"><span><i class="legend-ring"></i> SELECTED COORDINATE</span><span class="legend-note">MAP DATA © OPENSTREETMAP CONTRIBUTORS</span></div>
     </div>`;
-  let zoom = 1;
-  let panX = 0;
-  let panY = 0;
-  const graphic = document.querySelector('.world-graphic');
-  const mapSurface = document.querySelector('#tactical-map');
-  const pointers = new Map();
-  let dragOrigin = null;
-  let pinchOrigin = null;
-  const clampZoom = value => Math.max(.7, Math.min(3.2, value));
-  const applyTransform = () => {
-    graphic.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-  };
-  const distanceBetween = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const midpointBetween = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const mapElement = document.querySelector('#signal-map');
+  const status = document.querySelector('#map-link-status');
+  const targetReadout = document.querySelector('#target-coordinates');
+  const targetHint = document.querySelector('#target-location-hint');
+  const confirmButton = document.querySelector('#confirm-coordinate');
+  const clearButton = document.querySelector('#clear-coordinate');
+  const hint = document.querySelector('#map-selection-hint');
+  let selectedCoordinate = null;
+  let selectedMarker = null;
 
-  mapSurface.addEventListener('pointerdown', event => {
-    if (event.target.closest('.map-zoom')) return;
-    mapSurface.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    mapSurface.classList.add('is-interacting');
-    if (pointers.size === 1) {
-      dragOrigin = { x: event.clientX - panX, y: event.clientY - panY };
-      pinchOrigin = null;
-    } else if (pointers.size === 2) {
-      const points = [...pointers.values()];
-      pinchOrigin = {
-        distance: distanceBetween(points[0], points[1]),
-        zoom,
-        midpoint: midpointBetween(points[0], points[1]),
-        panX,
-        panY,
-      };
-      dragOrigin = null;
+  if (!window.maplibregl) {
+    status.innerHTML = '<i></i> MAP ENGINE UNAVAILABLE';
+    targetHint.textContent = 'MAP LIBRARY COULD NOT LOAD. CHECK NETWORK ACCESS.';
+    mapElement.innerHTML = '<div class="map-engine-error">CARTOGRAPHIC ENGINE OFFLINE</div>';
+    return;
+  }
+
+  const map = new maplibregl.Map({
+    container: mapElement,
+    center: [15, 18],
+    zoom: 1.45,
+    minZoom: 1,
+    maxZoom: 16,
+    attributionControl: false,
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          attribution: '© OpenStreetMap contributors'
+        }
+      },
+      layers: [{ id: 'osm-base', type: 'raster', source: 'osm',
+        paint: {
+          'raster-opacity': 0.78,
+          'raster-saturation': -0.88,
+          'raster-contrast': 0.18,
+          'raster-brightness-min': 0.05,
+          'raster-brightness-max': 0.72
+        }
+      }]
     }
   });
 
-  mapSurface.addEventListener('pointermove', event => {
-    if (!pointers.has(event.pointerId)) return;
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size === 1 && dragOrigin) {
-      panX = event.clientX - dragOrigin.x;
-      panY = event.clientY - dragOrigin.y;
-      applyTransform();
-    } else if (pointers.size === 2 && pinchOrigin) {
-      const points = [...pointers.values()];
-      const midpoint = midpointBetween(points[0], points[1]);
-      const distance = distanceBetween(points[0], points[1]);
-      const nextZoom = clampZoom(pinchOrigin.zoom * distance / Math.max(1, pinchOrigin.distance));
-      const rect = mapSurface.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const ratio = nextZoom / pinchOrigin.zoom;
-      panX = midpoint.x - centerX - (pinchOrigin.midpoint.x - centerX - pinchOrigin.panX) * ratio;
-      panY = midpoint.y - centerY - (pinchOrigin.midpoint.y - centerY - pinchOrigin.panY) * ratio;
-      zoom = nextZoom;
-      applyTransform();
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  const formatCoordinate = (value, positive, negative) =>
+    `${Math.abs(value).toFixed(5)}° ${value >= 0 ? positive : negative}`;
+
+  const clearSelection = () => {
+    selectedCoordinate = null;
+    if (selectedMarker) selectedMarker.remove();
+    selectedMarker = null;
+    targetReadout.textContent = 'NO TARGET SELECTED';
+    targetHint.textContent = 'SELECT A POINT ON THE MAP';
+    confirmButton.disabled = true;
+    clearButton.disabled = true;
+  };
+
+  const setSelection = (lngLat) => {
+    selectedCoordinate = { latitude: lngLat.lat, longitude: lngLat.lng };
+    if (selectedMarker) selectedMarker.remove();
+    const markerElement = document.createElement('div');
+    markerElement.className = 'coordinate-marker';
+    selectedMarker = new maplibregl.Marker({ element: markerElement, anchor: 'center' })
+      .setLngLat([lngLat.lng, lngLat.lat]).addTo(map);
+    targetReadout.textContent = `${formatCoordinate(lngLat.lat, 'N', 'S')} // ${formatCoordinate(lngLat.lng, 'E', 'W')}`;
+    targetHint.textContent = 'COORDINATE LOCKED // TAP MAP TO REPOSITION';
+    confirmButton.disabled = false;
+    clearButton.disabled = false;
+    hint.textContent = 'COORDINATE LOCKED // TAP ANYWHERE TO REPOSITION';
+  };
+
+  map.on('load', () => {
+    status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
+    map.resize();
+  });
+  map.on('zoom', () => {
+    document.querySelector('#map-zoom-readout').textContent = `ZOOM ${map.getZoom().toFixed(1)}X`;
+  });
+  map.on('click', event => {
+    if (map.getZoom() < 4.5) {
+      map.flyTo({ center: event.lngLat, zoom: 5.2, duration: 1100, essential: true });
+      hint.textContent = 'REGION ACQUIRED // REFINING POSITION…';
+      return;
     }
+    setSelection(event.lngLat);
   });
 
-  const endPointer = event => {
-    pointers.delete(event.pointerId);
-    if (pointers.size === 1) {
-      const remaining = [...pointers.values()][0];
-      dragOrigin = { x: remaining.x - panX, y: remaining.y - panY };
-      pinchOrigin = null;
-    } else if (!pointers.size) {
-      dragOrigin = null;
-      pinchOrigin = null;
-      mapSurface.classList.remove('is-interacting');
+  document.querySelector('#map-zoom-in').addEventListener('click', () =>
+    map.zoomTo(Math.min(16, map.getZoom() + 1), { duration: 450 }));
+  document.querySelector('#map-zoom-out').addEventListener('click', () =>
+    map.zoomTo(Math.max(1, map.getZoom() - 1), { duration: 450 }));
+  document.querySelector('#map-zoom-reset').addEventListener('click', () => {
+    clearSelection();
+    map.flyTo({ center: [15, 18], zoom: 1.45, duration: 800 });
+    hint.textContent = 'TAP A REGION TO APPROACH // TAP AGAIN TO FIX COORDINATES';
+  });
+  clearButton.addEventListener('click', clearSelection);
+  confirmButton.addEventListener('click', () => {
+    if (!selectedCoordinate) return;
+    const { latitude, longitude } = selectedCoordinate;
+    targetHint.textContent = 'LOCATION CONFIRMED // READY FOR STATION SEARCH';
+    hint.textContent = 'TARGET COORDINATES CONFIRMED';
+    confirmButton.textContent = 'LOCATION CONFIRMED';
+    confirmButton.disabled = true;
+    screenName.textContent = 'SYS://MAP/TARGET';
+    console.info('SIGNAL//LOST selected coordinates', { latitude, longitude });
+  });
+  map.on('error', event => {
+    if (event?.error) {
+      status.innerHTML = '<i></i> TILE SOURCE DEGRADED';
+      targetHint.textContent = 'SOME MAP TILES COULD NOT BE LOADED.';
     }
-  };
-  mapSurface.addEventListener('pointerup', endPointer);
-  mapSurface.addEventListener('pointercancel', endPointer);
-  mapSurface.addEventListener('lostpointercapture', endPointer);
-  mapSurface.addEventListener('wheel', event => {
-    event.preventDefault();
-    zoom = clampZoom(zoom * (event.deltaY < 0 ? 1.12 : .89));
-    applyTransform();
-  }, { passive: false });
-
-  document.querySelector('#map-zoom-in').addEventListener('click', () => { zoom = clampZoom(zoom + .15); applyTransform(); });
-  document.querySelector('#map-zoom-out').addEventListener('click', () => { zoom = clampZoom(zoom - .15); applyTransform(); });
-  document.querySelector('#map-zoom-reset').addEventListener('click', () => { zoom = 1; panX = 0; panY = 0; applyTransform(); });
+  });
 }
 
 function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
