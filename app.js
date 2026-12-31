@@ -383,7 +383,7 @@ async function scanMapViewport(map, statusNode, initial = false) {
   if (statusNode) statusNode.innerHTML = '<i></i> SCANNING REGION…';
   if (countNode) countNode.textContent = '…';
   const query = new URLSearchParams({ hidebroken: 'true', is_https: 'true', has_geo_info: 'true', order: 'clickcount', reverse: 'true', limit: worldView ? '300' : '500' });
-  if (!worldView) { query.set('geo_lat', region.lat.toFixed(5)); query.set('geo_long', region.lng.toFixed(5)); query.set('geo_distance', String(region.radius)); query.set('geo_distance_radius', 'km'); }
+  if (!worldView) { query.set('geo_lat', region.lat.toFixed(5)); query.set('geo_long', region.lng.toFixed(5)); query.set('geo_distance', String(region.radius * 1000)); }
   try {
     // Do not fail over after a rate limit: one host and one request per scan.
     const response = await fetch(`${API_SERVERS[0]}/json/stations/search?${query}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(16000) });
