@@ -63,3 +63,25 @@
 .tactical-map.is-interacting{cursor:grabbing;}
 .world-graphic{will-change:transform;user-select:none;-webkit-user-select:none;pointer-events:none;}
 .map-zoom{touch-action:manipulation;}
+
+/* Geographic map engine and coordinate targeting */
+.tactical-map{display:block;position:relative;min-height:360px;isolation:isolate;background:#07130a;touch-action:pan-x pan-y;overflow:hidden}
+.signal-map{position:absolute;inset:0;width:100%;height:100%;background:#07130a}
+.signal-map .maplibregl-canvas{outline:none}
+.signal-map .maplibregl-ctrl-bottom-left{left:7px;bottom:7px}
+.signal-map .maplibregl-ctrl-attrib{background:rgba(4,12,6,.82)!important;color:#8dbd91!important;font:7px "IBM Plex Mono",monospace!important}
+.signal-map .maplibregl-ctrl-attrib a{color:#b4dfb7!important}
+.signal-map .maplibregl-ctrl-logo{display:none!important}
+.map-center-reticle{position:absolute;z-index:4;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);pointer-events:none;opacity:.55}
+.map-center-reticle:before,.map-center-reticle:after{content:"";position:absolute;background:var(--phosphor)}
+.map-center-reticle:before{width:22px;height:1px;top:10px}.map-center-reticle:after{height:22px;width:1px;left:10px}
+.map-center-reticle i{position:absolute;inset:6px;border:1px solid var(--phosphor);border-radius:50%}
+.map-zoom{z-index:5;top:38px}
+.map-selection-hint{position:absolute;z-index:5;left:8px;right:48px;bottom:9px;padding:6px 8px;background:rgba(4,12,6,.78);border:1px solid var(--line);color:var(--phosphor);font-size:6px;letter-spacing:.6px;pointer-events:none}
+.coordinate-console{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line)}
+.coordinate-readout{display:grid;gap:6px;min-width:0}.coordinate-readout strong{color:var(--bright);font-size:clamp(10px,2.8vw,14px);font-weight:500;overflow-wrap:anywhere}.coordinate-readout small{color:var(--dim);font-size:6px;letter-spacing:.6px}
+.coordinate-actions{display:flex;gap:6px}.coordinate-actions .terminal-button{min-height:38px;padding:8px;font-size:7px;white-space:nowrap}.coordinate-actions .terminal-button:disabled{opacity:.3}
+.coordinate-marker{width:20px;height:20px;border:1px solid #d2f6d0;border-radius:50%;background:rgba(125,210,135,.12);box-shadow:0 0 0 5px rgba(125,210,135,.14),0 0 16px rgba(150,230,155,.8)}
+.coordinate-marker:after{content:"";position:absolute;left:8px;top:8px;width:2px;height:2px;background:#e2ffe0;border-radius:50%}
+.map-engine-error{display:grid;place-items:center;height:100%;color:var(--phosphor);font-size:10px;letter-spacing:1px}
+@media(max-width:430px){.coordinate-console{grid-template-columns:1fr}.coordinate-actions{display:grid;grid-template-columns:.7fr 1.3fr}.coordinate-actions .terminal-button{font-size:7px}.tactical-map{min-height:340px}}
