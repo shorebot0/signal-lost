@@ -15,6 +15,9 @@ let scanToken = 0;
 let directoryOptionsLoaded = false;
 const MAP_SCAN_MIN_INTERVAL_MS = 12000;
 const MAP_SCAN_CACHE_TTL_MS = 30 * 60 * 1000;
+const RECEIVER_SCAN_LIMIT = 500;
+const RECEIVER_SCAN_CACHE_TTL_MS = 30 * 60 * 1000;
+const receiverScanCache = new Map();
 const mapScanCache = new Map();
 
 const moduleCopy = {
@@ -521,10 +524,31 @@ async function scanStations() {
   const country = document.querySelector('#country-filter')?.value || '';
   const tag = document.querySelector('#genre-filter')?.value || '';
   const query = new URLSearchParams({
-    hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '60',
+    hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: String(RECEIVER_SCAN_LIMIT),
   });
   if (country) query.set('countrycode', country);
   if (tag) query.set('tag', tag);
+  const cacheKey = `${country || '*'}::${tag || '*'}`;
+  const cached = receiverScanCache.get(cacheKey);
+  if (cached && Date.now() - cached.time < RECEIVER_SCAN_CACHE_TTL_MS) {
+    candidates = cached.stations;
+    scanButton.disabled = false;
+    const selector = document.querySelector('#station-select');
+    selector.innerHTML = candidates.map((station, index) =>
+      `<option value="${index}">${escapeHtml(station.name || 'UNKNOWN STATION')}</option>`
+    ).join('');
+    selector.disabled = !candidates.length;
+    if (candidates.length) {
+      selectStation(0);
+      setReceiverStatus('CACHE ACQUIRED', `${candidates.length} HTTPS STATIONS LOADED FROM LOCAL CACHE. SELECT A TRANSMISSION.`);
+    } else {
+      selector.innerHTML = '<option value="">NO STATIONS FOUND</option>';
+      setReceiverStatus('NO SIGNAL', 'NO HTTPS STATIONS WERE FOUND IN THE CACHED DIRECTORY RESULT.');
+    }
+    const footnote = document.querySelector('.receiver-footnote');
+    if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS // CACHED`;
+    return;
+  }
   let lastError;
   for (const server of API_SERVERS) {
     try {
@@ -537,7 +561,10 @@ async function scanStations() {
       candidates = stations.filter((station) =>
         station.stationuuid && station.url_resolved?.startsWith('https://')
       );
-      if (candidates.length) break;
+      if (candidates.length) {
+        receiverScanCache.set(cacheKey, { time: Date.now(), stations: candidates });
+        break;
+      }
     } catch (error) {
       lastError = error;
     }
@@ -561,7 +588,7 @@ async function scanStations() {
   selectStation(0);
   setReceiverStatus('TARGETS ACQUIRED', `${candidates.length} HTTPS STATIONS FOUND${country ? ' IN SELECTED COUNTRY' : ' WORLDWIDE'}${tag ? ' FOR SELECTED GENRE' : ''}. SELECT A TRANSMISSION.`);
   const footnote = document.querySelector('.receiver-footnote');
-  if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} TARGETS`;
+  if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} / ${RECEIVER_SCAN_LIMIT} MAX TARGETS`;
 }
 
 function escapeHtml(value) {
