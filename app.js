@@ -21,7 +21,7 @@ const receiverScanCache = new Map();
 const mapScanCache = new Map();
 
 const moduleCopy = {
-  SCANNER: 'GLOBAL DIRECTORY SCANNER',
+  SCANNER: 'BLACK CHANNEL // NON-MAINSTREAM TRANSMISSIONS',
   ARCHIVE: 'YOUR DISCOVERED TRANSMISSIONS WILL APPEAR HERE',
   SYSTEM: 'APPLICATION CONFIGURATION NOT YET AVAILABLE',
 };
@@ -41,6 +41,10 @@ function showSection(section) {
   }
   if (section === 'RECEIVER') {
     renderReceiver();
+    return;
+  }
+  if (section === 'SCANNER') {
+    renderScanner();
     return;
   }
   screenContent.innerHTML = `
@@ -244,6 +248,106 @@ function renderMap() {
       targetHint.textContent = 'SOME MAP TILES COULD NOT BE LOADED.';
     }
   });
+}
+
+
+const SCANNER_CHANNELS = {
+  ROGUE: { title: 'ROGUE TRANSMISSIONS', description: 'INDEPENDENT, COMMUNITY AND PIRATE-STYLE WEB RADIO.', tags: ['pirate radio', 'free radio', 'community radio'] },
+  OBSCURE: { title: 'OBSCURE FREQUENCIES', description: 'EXPERIMENTAL, AMBIENT, NOISE AND UNDERGROUND BROADCASTS.', tags: ['experimental', 'ambient', 'underground'] },
+  ANOMALOUS: { title: 'ANOMALOUS AUDIO', description: 'UNUSUAL PROGRAMMING AND UNEXPECTED CORNERS OF WEB RADIO.', tags: ['avant-garde', 'noise', 'oddities'] },
+  NUMBERS: { title: 'NUMBERS & SHORTWAVE', description: 'SEARCH FOR RELATED LIVE WEB STREAMS. ARCHIVAL AUDIO AND SDR SOURCES WILL BE ADDED SEPARATELY.', tags: ['numbers station', 'shortwave', 'shortwave radio'] },
+};
+let scannerChannel = 'ROGUE';
+let scannerResults = [];
+let scannerSequence = 0;
+
+function renderScanner() {
+  const channel = SCANNER_CHANNELS[scannerChannel];
+  screenContent.innerHTML = `
+    <section class="scanner-module">
+      <header class="scanner-intro">
+        <span class="eyebrow">BLACK CHANNEL // UNLISTED TRANSMISSIONS</span>
+        <h2>NON-MAINSTREAM RADIO DISCOVERY</h2>
+        <p>INDEPENDENT VOICES // OBSCURE FREQUENCIES // UNUSUAL AUDIO</p>
+      </header>
+      <div class="scanner-warning">SOURCE LIMITATION // RESULTS ARE LIVE INTERNET RADIO DIRECTORY ENTRIES. NO RF OR SHORTWAVE RECEPTION IS IMPLIED.</div>
+      <div class="scanner-channels" role="group" aria-label="Transmission category">
+        ${Object.entries(SCANNER_CHANNELS).map(([key, item]) => `<button type="button" class="scanner-channel ${key === scannerChannel ? 'active' : ''}" data-channel="${key}" aria-pressed="${key === scannerChannel}"><span>${key}</span><small>${item.title}</small></button>`).join('')}
+      </div>
+      <div class="scanner-target">
+        <div><span class="readout-label">ACTIVE SCAN PROFILE</span><strong id="scanner-profile">${channel.title}</strong><p id="scanner-description">${channel.description}</p></div>
+        <button type="button" class="terminal-button primary" id="scanner-sweep">INITIATE SWEEP</button>
+      </div>
+      <div class="scanner-status" id="scanner-status" role="status">SCANNER STANDBY // SELECT A CHANNEL AND INITIATE SWEEP.</div>
+      <div class="scanner-results-heading"><span class="readout-label">INTERCEPT CANDIDATES</span><span id="scanner-result-count">0 FOUND</span></div>
+      <div class="scanner-results" id="scanner-results"><div class="scanner-empty">NO TRANSMISSIONS ACQUIRED. INITIATE A SWEEP.</div></div>
+      <footer class="scanner-footnote">DIRECTORY: RADIO BROWSER // HTTPS INTERNET STREAMS ONLY</footer>
+    </section>`;
+
+  screenContent.querySelectorAll('[data-channel]').forEach(button => button.addEventListener('click', () => {
+    scannerChannel = button.dataset.channel;
+    scannerResults = [];
+    renderScanner();
+  }));
+  document.querySelector('#scanner-sweep').addEventListener('click', scanBlackChannel);
+  if (scannerResults.length) renderScannerResults();
+}
+
+async function scanBlackChannel() {
+  const button = document.querySelector('#scanner-sweep');
+  const status = document.querySelector('#scanner-status');
+  const results = document.querySelector('#scanner-results');
+  if (!button || !status || !results) return;
+  const sequence = ++scannerSequence;
+  const profile = SCANNER_CHANNELS[scannerChannel];
+  button.disabled = true;
+  button.textContent = 'SWEEPING…';
+  status.textContent = 'SWEEP IN PROGRESS // QUERYING DIRECTORY TAGS…';
+  results.innerHTML = '<div class="scanner-empty">SEARCHING UNLISTED FREQUENCIES…</div>';
+  try {
+    const responses = await Promise.all(profile.tags.map(async tag => {
+      const query = new URLSearchParams({ tag, hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '35' });
+      const response = await fetchDirectory(`/json/stations/search?${query}`);
+      return response.json();
+    }));
+    if (sequence !== scannerSequence || !document.querySelector('#scanner-sweep')) return;
+    const unique = new Map();
+    responses.flat().forEach(station => {
+      if (station.stationuuid && station.url_resolved?.startsWith('https://')) unique.set(station.stationuuid, station);
+    });
+    scannerResults = [...unique.values()].sort((a,b) => (b.clickcount || 0) - (a.clickcount || 0)).slice(0, 80);
+    status.textContent = scannerResults.length ? `SWEEP COMPLETE // ${scannerResults.length} LIVE INTERNET STREAMS ACQUIRED.` : 'NO MATCHES // TRY ANOTHER CHANNEL OR RESCAN LATER.';
+    renderScannerResults();
+  } catch (error) {
+    if (sequence !== scannerSequence) return;
+    status.textContent = 'DIRECTORY LINK DEGRADED // SWEEP COULD NOT COMPLETE.';
+    results.innerHTML = '<div class="scanner-empty">DIRECTORY UNAVAILABLE. CHECK CONNECTION AND RETRY.</div>';
+  } finally {
+    if (sequence === scannerSequence && document.querySelector('#scanner-sweep')) {
+      button.disabled = false;
+      button.textContent = 'INITIATE SWEEP';
+    }
+  }
+}
+
+function renderScannerResults() {
+  const results = document.querySelector('#scanner-results');
+  const count = document.querySelector('#scanner-result-count');
+  if (!results || !count) return;
+  count.textContent = `${scannerResults.length} FOUND`;
+  if (!scannerResults.length) {
+    results.innerHTML = '<div class="scanner-empty">NO MATCHING STREAMS FOUND.</div>';
+    return;
+  }
+  results.innerHTML = scannerResults.map((station, index) => `
+    <article class="scanner-result">
+      <div class="scanner-result-copy"><span class="scanner-source">LIVE INTERNET STREAM</span><strong>${escapeHtml(station.name || 'UNKNOWN TRANSMISSION')}</strong><small>${escapeHtml([station.country, station.state, station.tags?.split(',').slice(0,3).join(' / '), station.codec, station.bitrate ? station.bitrate + ' KBPS' : ''].filter(Boolean).join(' // ') || 'METADATA LIMITED')}</small></div>
+      <button type="button" class="terminal-button scanner-intercept" data-intercept="${index}">INTERCEPT</button>
+    </article>`).join('');
+  results.querySelectorAll('[data-intercept]').forEach(button => button.addEventListener('click', () => {
+    const station = scannerResults[Number(button.dataset.intercept)];
+    if (station) interceptStation(station);
+  }));
 }
 
 function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
