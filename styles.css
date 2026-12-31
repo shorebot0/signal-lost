@@ -30,3 +30,9 @@
 .transport-controls{display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:7px}
 .transport-controls .terminal-button{padding:10px 4px;font-size:8px}
 .receiver-controls{gap:9px}
+
+/* Global directory filters */
+.directory-filters{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.filter-field{display:grid;gap:8px;min-width:0}
+.filter-field .station-select{min-width:0;font-size:9px}
+@media(max-width:380px){.directory-filters{grid-template-columns:1fr}}
