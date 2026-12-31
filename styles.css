@@ -148,3 +148,12 @@
 .map-filter-stack{display:grid;gap:5px;min-width:0;width:min(100%,220px)}
 .map-filter-stack .country-map-select{max-width:none}
 @media(max-width:430px){.map-filter-stack{width:100%}}
+
+
+/* Mobile-safe map filter layout: keep the readout from collapsing beside the controls */
+.coordinate-console{grid-template-columns:minmax(0,1fr);align-items:stretch;gap:10px}
+.coordinate-readout{width:100%;min-width:0}
+.coordinate-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-width:0}
+.map-filter-stack{width:100%;max-width:none;min-width:0}
+.map-filter-stack .country-map-select{width:100%;max-width:none}
+.coordinate-actions #clear-coordinate{min-width:68px;white-space:nowrap}
