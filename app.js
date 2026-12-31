@@ -67,6 +67,7 @@ function renderMap() {
         </div>
         <div class="map-selection-hint" id="map-selection-hint">TAP A REGION TO APPROACH // TAP AGAIN TO FIX COORDINATES</div>
       </div>
+      <div class="map-attribution" id="map-attribution" aria-label="Map data attribution"></div>
       <div class="coordinate-console">
         <div class="coordinate-readout">
           <span class="readout-label">COUNTRY LOCK // DIRECTORY FILTER</span>
@@ -134,7 +135,16 @@ function renderMap() {
     }
   });
 
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+  const attributionControl = new maplibregl.AttributionControl({ compact: false });
+  map.addControl(attributionControl, 'bottom-left');
+  map.once('load', () => {
+    const attribution = mapElement.querySelector('.maplibregl-ctrl-attrib');
+    const attributionSlot = document.querySelector('#map-attribution');
+    if (attribution && attributionSlot) {
+      attributionSlot.appendChild(attribution);
+      attribution.classList.add('signal-attribution-external');
+    }
+  });
   let selectedCountry = null;
   const clearCountry = () => {
     selectedCountry = null;
