@@ -166,7 +166,7 @@ function renderMap() {
     hint.textContent = 'GLOBAL DIRECTORY // TAP A COUNTRY TO LOCK AND SCAN';
     loadMapStations(map, status);
   };
-  const selectCountry = (iso2, name, geometry = null) => {
+  const selectCountry = async (iso2, name, geometry = null) => {
     const code = String(iso2 || '').toUpperCase();
     if (!/^[A-Z]{2}$/.test(code)) return;
     selectedCountry = { code, name: name || code };
@@ -177,6 +177,7 @@ function renderMap() {
     targetHint.textContent = `COUNTRY LOCKED // ISO ${code}`;
     clearButton.disabled = false;
     countrySelect.value = code;
+    await loadStateOptions(code, stateSelect);
     hint.textContent = `COUNTRY LOCKED: ${selectedCountry.name.toUpperCase()} // SCANNING DIRECTORY…`;
     if (geometry?.coordinates) {
       const bounds = new maplibregl.LngLatBounds();
