@@ -116,3 +116,5 @@
 
 /* Country selection and lock state */
 .map-console .coordinate-actions{grid-template-columns:1fr}.map-console .coordinate-actions .terminal-button{min-width:64px}
+
+.country-map-select{min-width:0;width:100%;max-width:220px;min-height:38px;padding:8px;border:1px solid var(--line);background:#07110a;color:var(--phosphor);font:8px 'IBM Plex Mono',monospace;letter-spacing:.4px}.coordinate-actions{align-items:center}
