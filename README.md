@@ -6,9 +6,11 @@ A mobile-first browser application for discovering and listening to internet rad
 
 ## Development
 
-SIGNAL//LOST intentionally uses plain HTML, CSS, and JavaScript for its initial browser release. There is no framework, package installation, bundler, compilation, or GitHub Actions requirement.
+The browser release remains plain HTML, CSS, and JavaScript. It is deployed independently from the `gh-pages` branch and does not require GitHub Actions.
 
-Open `index.html` directly in a browser, or serve the repository locally with any simple static web server.
+A native Android application is now being developed in parallel under `app/` using Kotlin and Jetpack Compose. See [the Android port plan](docs/android-port.md). The Android build is performed locally; no GitHub Actions workflow is used.
+
+For the browser release, open `index.html` directly or serve the repository locally with any simple static web server.
 
 ## Application areas
 
