@@ -4,13 +4,13 @@ SIGNAL//LOST intentionally does not use GitHub Actions for deployment. Build the
 
 ## One-time GitHub Pages setting
 
-In the repository, open **Settings → Pages** and select:
+After the first successful static build has been published, open **Settings → Pages** and select:
 
 - **Source:** Deploy from a branch
 - **Branch:** `gh-pages`
 - **Folder:** `/ (root)`
 
-Save the setting. GitHub Pages will publish the contents of that branch.
+Save the setting. Do not enable Pages before the first built site is published; the branch is currently only a placeholder.
 
 ## Build locally
 
@@ -26,7 +26,7 @@ Vite writes the production site to `dist/`. The Vite base path is configured as 
 
 ## Publish without Actions
 
-From the repository's local clone, publish the contents of `dist/` to the `gh-pages` branch. One option is the `git subtree` workflow below:
+From the repository's local clone, publish the contents of `dist/` to the `gh-pages` branch:
 
 ```bash
 git add .
@@ -35,10 +35,12 @@ git push origin main
 
 npm run build
 
-git subtree push --prefix dist origin gh-pages
+git subtree split --prefix dist -b pages-build
+git push origin pages-build:gh-pages --force
+git branch -D pages-build
 ```
 
-The subtree command publishes the generated directory contents as the root of `gh-pages`. If the branch has not yet received a built site, the first publication may require creating the branch from the built output instead (for example, with a temporary worktree). Do not publish the source repository root to Pages.
+The subtree split publishes only the generated directory contents at the root of `gh-pages`. The force push is intentional because the deployment branch is generated output, not a source branch. Never force-push `main`.
 
 ## Important
 
