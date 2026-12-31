@@ -259,7 +259,7 @@ const SCANNER_CHANNELS = {
   NUMBERS: { title: 'NUMBERS & SHORTWAVE', description: 'SEARCH FOR RELATED LIVE WEB STREAMS. ARCHIVAL AUDIO AND SDR SOURCES WILL BE ADDED SEPARATELY.', tags: ['numbers station', 'shortwave', 'shortwave radio'] },
 };
 let scannerChannel = 'ROGUE';
-let scannerSource = 'RADIO_BROWSER';
+let scannerSource = 'RADIO_BROWSER'; // Online Radios disabled pending native-app transport support.
 let scannerExcludeUS = true;
 let scannerResults = [];
 let scannerSequence = 0;
@@ -274,9 +274,10 @@ function renderScanner() {
         <p>INDEPENDENT VOICES // OBSCURE FREQUENCIES // UNUSUAL AUDIO</p>
       </header>
       <div class="scanner-warning">SOURCE LIMITATION // RESULTS ARE LIVE INTERNET RADIO DIRECTORY ENTRIES. NO RF OR SHORTWAVE RECEPTION IS IMPLIED.</div>
+      <div class="scanner-encryption-error" role="status">ENCRYPTION ERROR // ONLINE RADIOS SOURCE TEMPORARILY DISABLED. RADIO BROWSER REMAINS AVAILABLE.</div>
       <div class="scanner-source-select" role="group" aria-label="Directory source">
         <button type="button" class="scanner-source-option ${scannerSource === 'RADIO_BROWSER' ? 'active' : ''}" data-source="RADIO_BROWSER" aria-pressed="${scannerSource === 'RADIO_BROWSER'}">RADIO BROWSER</button>
-        <button type="button" class="scanner-source-option ${scannerSource === 'ONLINE_RADIOS' ? 'active' : ''}" data-source="ONLINE_RADIOS" aria-pressed="${scannerSource === 'ONLINE_RADIOS'}">ONLINE RADIOS</button>
+        <button type="button" class="scanner-source-option scanner-source-disabled" type="button" disabled aria-disabled="true" title="ENCRYPTION ERROR // SOURCE DISABLED">ONLINE RADIOS // ENCRYPTION ERROR</button>
       </div>
       <div class="scanner-channels" role="group" aria-label="Transmission category">
         ${Object.entries(SCANNER_CHANNELS).map(([key, item]) => `<button type="button" class="scanner-channel ${key === scannerChannel ? 'active' : ''}" data-channel="${key}" aria-pressed="${key === scannerChannel}"><span>${key}</span><small>${item.title}</small></button>`).join('')}
