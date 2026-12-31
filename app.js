@@ -876,11 +876,18 @@ async function playStation() {
     if (audioContext?.state === 'suspended') await audioContext.resume();
     startAnalyzerMonitor();
   } catch (error) {
-    const denied = /403|401|forbidden|access denied/i.test(String(error?.message || ''));
-    setReceiverStatus(denied ? 'INTERCEPT BLOCKED' : 'INTERCEPTION FAILED',
-      denied ? 'ICE COUNTERMEASURES DETECTED // TERMINATING INTERCEPT.' : 'CONNECTION REFUSED // TRY ANOTHER TRANSMISSION.');
-    setAnalyzerState('INTERCEPT ABORTED', denied ? 'REMOTE ACCESS DENIED' : 'NO AUDIO CARRIER');
-    stopButton.disabled = true;
+    // Some streams reject the play() promise while the media element subsequently
+    // begins playback. Never report a failed intercept if audio is already playing.
+    if (!audio.paused && !audio.error) {
+      setReceiverStatus('SIGNAL ACQUIRED', 'RECEIVING TRANSMISSION');
+      stopButton.disabled = false;
+    } else {
+      const denied = /403|401|forbidden|access denied/i.test(String(error?.message || ''));
+      setReceiverStatus(denied ? 'INTERCEPT BLOCKED' : 'INTERCEPTION FAILED',
+        denied ? 'ICE COUNTERMEASURES DETECTED // TERMINATING INTERCEPT.' : 'CONNECTION REFUSED // TRY ANOTHER TRANSMISSION.');
+      setAnalyzerState('INTERCEPT ABORTED', denied ? 'REMOTE ACCESS DENIED' : 'NO AUDIO CARRIER');
+      stopButton.disabled = true;
+    }
   } finally {
     playButton.disabled = false;
   }
@@ -906,7 +913,8 @@ audio.addEventListener('playing', () => {
 audio.addEventListener('waiting', () => { setReceiverStatus('BUFFERING', 'WAITING FOR AUDIO DATA'); setAnalyzerState('CARRIER INTERRUPTED', 'BUFFERING // HOLDING'); });
 audio.addEventListener('stalled', () => { setReceiverStatus('BUFFERING', 'STREAM STALLED — WAITING'); setAnalyzerState('SIGNAL STALLED', 'WAITING FOR CARRIER'); });
 audio.addEventListener('error', () => {
-  if (activeIndex >= 0) {
+  // Ignore stale/late error events while a stream is still audibly playing.
+  if (activeIndex >= 0 && audio.paused) {
     const code = audio.error?.code;
     const unsupported = code === 4;
     setReceiverStatus(unsupported ? 'DECODER FAILURE' : 'SIGNAL LOST',
