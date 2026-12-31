@@ -23,3 +23,10 @@
 .terminal-button:disabled{opacity:.35;cursor:not-allowed}
 .terminal-button:focus-visible{outline:1px solid var(--bright);outline-offset:3px}
 .receiver-footnote{margin-top:auto;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);font-size:8px;letter-spacing:.7px;text-align:center}
+
+/* Receiver field-test 002 */
+.station-select{width:100%;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:0;background:#08130b;color:var(--phosphor);font:inherit;font-size:10px;letter-spacing:.3px}
+.station-select:disabled{opacity:.45}
+.transport-controls{display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:7px}
+.transport-controls .terminal-button{padding:10px 4px;font-size:8px}
+.receiver-controls{gap:9px}
