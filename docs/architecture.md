@@ -54,6 +54,8 @@ Audio controls must affect actual audio processing. Simulated RF signal strength
 
 The first release is local-first: favorites, listening history, collections, and preferences are stored in the browser.
 
-## Android migration
+## Native Android application
 
-Keep station data semantics, API contracts, and audio-effect parameter definitions documented independently of browser implementation. Android can later implement these contracts with Kotlin, Jetpack Compose, MapLibre Native, Media3, and Room.
+The native Android port is now under development in the `feature/android-native-port` branch. It uses Kotlin, Jetpack Compose, MapLibre Native, AndroidX Media3, and Room. The browser implementation remains independent and continues to deploy through `gh-pages`.
+
+See [android-port.md](android-port.md) for the branch strategy, migration rules, and planned component boundaries.
