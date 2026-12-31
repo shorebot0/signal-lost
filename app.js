@@ -155,10 +155,13 @@ async function loadDirectoryOptions() {\n  if (directoryOptionsLoaded) return;\n
   audio.removeAttribute('src');
   audio.load();
 
+  const country = document.querySelector('#country-filter')?.value || '';
+  const tag = document.querySelector('#genre-filter')?.value || '';
   const query = new URLSearchParams({
-    countrycode: 'PH', hidebroken: 'true', is_https: 'true',
-    order: 'clickcount', reverse: 'true', limit: '30',
+    hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '60',
   });
+  if (country) query.set('countrycode', country);
+  if (tag) query.set('tag', tag);
   let lastError;
   for (const server of API_SERVERS) {
     try {
