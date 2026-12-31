@@ -404,4 +404,4 @@ audio.addEventListener('pause', () => {
 });
 
 navButtons.forEach((button) => button.addEventListener('click', () => showSection(button.dataset.section)));
-navButtons[0]?.setAttribute('aria-pressed', 'true');
+showSection('MAP');
