@@ -74,6 +74,7 @@ function renderMap() {
           <small id="target-location-hint">TAP A COUNTRY TO FILTER STATIONS</small>
         </div>
         <div class="coordinate-actions">
+          <select class="station-select country-map-select" id="map-country-select" aria-label="Select country"><option value="">SELECT COUNTRY…</option></select>
           <button class="terminal-button" id="clear-coordinate" type="button" disabled>UNLOCK</button>
         </div>
       </div>
@@ -89,6 +90,7 @@ function renderMap() {
   const targetReadout = document.querySelector('#target-coordinates');
   const targetHint = document.querySelector('#target-location-hint');
   const clearButton = document.querySelector('#clear-coordinate');
+  const countrySelect = document.querySelector('#map-country-select');
   const hint = document.querySelector('#map-selection-hint');
 
   if (!window.maplibregl) {
@@ -131,6 +133,7 @@ function renderMap() {
   let selectedCountry = null;
   const clearCountry = () => {
     selectedCountry = null;
+    countrySelect.value = '';
     mapScanSequence++;
     clearTimeout(mapScanPendingTimer);
     if (map.getLayer('selected-country-fill')) map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], '']);
@@ -140,33 +143,42 @@ function renderMap() {
     hint.textContent = 'GLOBAL DIRECTORY // TAP A COUNTRY TO LOCK AND SCAN';
     loadMapStations(map, status);
   };
-  const setCountry = (feature) => {
-    const props = feature.properties || {};
-    const iso2 = String(props.iso2 || '').toUpperCase();
-    if (!/^[A-Z]{2}$/.test(iso2)) { hint.textContent = 'COUNTRY CODE UNAVAILABLE // SELECT ANOTHER COUNTRY'; return; }
-    selectedCountry = { code: iso2, name: props.name || iso2 };
+  const selectCountry = (iso2, name, geometry = null) => {
+    const code = String(iso2 || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) return;
+    selectedCountry = { code, name: name || code };
     mapScanSequence++;
     clearTimeout(mapScanPendingTimer);
-    map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], iso2]);
+    if (map.getLayer('selected-country-fill')) map.setFilter('selected-country-fill', ['==', ['get', 'iso2'], code]);
     targetReadout.textContent = selectedCountry.name.toUpperCase();
-    targetHint.textContent = `COUNTRY LOCKED // ISO ${iso2}`;
+    targetHint.textContent = `COUNTRY LOCKED // ISO ${code}`;
     clearButton.disabled = false;
+    countrySelect.value = code;
     hint.textContent = `COUNTRY LOCKED: ${selectedCountry.name.toUpperCase()} // SCANNING DIRECTORY…`;
-    const bounds = new maplibregl.LngLatBounds();
-    const walk = coordinates => {
-      if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') bounds.extend(coordinates);
-      else coordinates.forEach(walk);
-    };
-    walk(feature.geometry.coordinates);
-    map.fitBounds(bounds, { padding: 34, maxZoom: 5.5, duration: 900 });
+    if (geometry?.coordinates) {
+      const bounds = new maplibregl.LngLatBounds();
+      const walk = coordinates => {
+        if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') bounds.extend(coordinates);
+        else coordinates.forEach(walk);
+      };
+      walk(geometry.coordinates);
+      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 34, maxZoom: 5.5, duration: 900 });
+    }
     scanCountryStations(map, status, selectedCountry);
   };
+  const setCountry = feature => {
+    const props = feature.properties || {};
+    selectCountry(props.iso2, props.name, feature.geometry);
+  };
 
-  map.on('load', () => {
-    status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
+
+  map.on('load', async () => {
+    status.innerHTML = '<i></i> LOADING COUNTRY INDEX…';
     map.resize();
-    loadCountryBoundaries(map, status);
-    loadMapStations(map, status);
+    await loadCountryBoundaries(map, status);
+    await loadMapCountryOptions(countrySelect);
+    if (status.textContent.includes('LOADING')) status.innerHTML = '<i></i> CARTOGRAPHIC LINK ACTIVE';
+    await loadMapStations(map, status);
   });
   map.on('zoom', () => {
     document.querySelector('#map-zoom-readout').textContent = `ZOOM ${map.getZoom().toFixed(1)}X`;
@@ -184,6 +196,10 @@ function renderMap() {
   document.querySelector('#map-zoom-reset').addEventListener('click', () => {
     clearCountry();
     map.flyTo({ center: [15, 18], zoom: 1.45, duration: 800 });
+  });
+  countrySelect.addEventListener('change', () => {
+    const option = countrySelect.selectedOptions[0];
+    if (countrySelect.value) selectCountry(countrySelect.value, option?.textContent?.replace(/ \\(\\d+\\)$/, '') || countrySelect.value);
   });
   clearButton.addEventListener('click', () => {
     clearCountry();
@@ -349,6 +365,20 @@ async function loadCountryBoundaries(map, statusNode) {
     if (statusNode) statusNode.innerHTML = '<i></i> COUNTRY DATA UNAVAILABLE';
     const hint = document.querySelector('#map-selection-hint');
     if (hint) hint.textContent = 'COUNTRY BOUNDARIES COULD NOT LOAD // GLOBAL STATIONS REMAIN AVAILABLE';
+  }
+}
+
+async function loadMapCountryOptions(select) {
+  if (!select) return;
+  try {
+    const response = await fetchDirectory('/json/countries?order=stationcount&reverse=true');
+    const countries = await response.json();
+    select.innerHTML = '<option value="">SELECT COUNTRY…</option>' + countries
+      .filter(country => /^[A-Z]{2}$/.test(country.iso_3166_1 || ''))
+      .map(country => `<option value="${escapeHtml(country.iso_3166_1)}">${escapeHtml(country.name)} (${country.stationcount})</option>`)
+      .join('');
+  } catch (error) {
+    select.innerHTML = '<option value="">COUNTRY INDEX UNAVAILABLE</option>';
   }
 }
 
