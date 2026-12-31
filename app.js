@@ -416,6 +416,11 @@ function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
         <strong id="station-name">NO STATION SELECTED</strong>
         <p id="station-meta">Awaiting directory scan.</p>
       </div>
+      <section class="signal-analyzer" aria-label="Audio visualizer">
+        <div class="analyzer-heading"><span class="readout-label">SIGNAL ANALYZER</span><span id="analyzer-mode">ANALYZER STANDBY</span></div>
+        <canvas id="signal-visualizer" width="640" height="150" aria-label="Live audio spectrum visualization"></canvas>
+        <div class="analyzer-footer"><span id="analyzer-detail">AWAITING AUDIO INPUT</span><span>PHOSPHOR // SPECTRUM</span></div>
+      </section>
       <div class="directory-filters">
         <label class="filter-field"><span class="readout-label">COUNTRY</span><select class="station-select" id="country-filter"><option value="">ALL COUNTRIES</option></select></label>
         <label class="filter-field"><span class="readout-label">STATE / REGION</span><select class="station-select" id="state-filter" disabled><option value="">ALL STATES / REGIONS</option></select></label>
@@ -783,6 +788,103 @@ async function scanStations() {
   if (footnote) footnote.textContent = `DIRECTORY: RADIO BROWSER // HTTPS STREAMS // ${candidates.length} / ${RECEIVER_SCAN_LIMIT} MAX TARGETS`;
 }
 
+
+let audioContext = null;
+let audioAnalyser = null;
+let audioSourceNode = null;
+let analyzerFrame = 0;
+let analyzerMonitorFrame = 0;
+let analyzerHasSignal = false;
+let analyzerProbeStarted = 0;
+
+function setAnalyzerState(mode, detail) {
+  const modeNode = document.querySelector('#analyzer-mode');
+  const detailNode = document.querySelector('#analyzer-detail');
+  if (modeNode) modeNode.textContent = mode;
+  if (detailNode) detailNode.textContent = detail;
+}
+
+function initializeAudioAnalyzer() {
+  const canvas = document.querySelector('#signal-visualizer');
+  if (!canvas || !window.AudioContext) return;
+  try {
+    if (!audioContext) {
+      audioContext = new AudioContext();
+      audioAnalyser = audioContext.createAnalyser();
+      audioAnalyser.fftSize = 128;
+      audioAnalyser.smoothingTimeConstant = 0.78;
+      audioSourceNode = audioContext.createMediaElementSource(audio);
+      audioSourceNode.connect(audioAnalyser);
+      audioAnalyser.connect(audioContext.destination);
+    }
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+    startVisualizer();
+  } catch (error) {
+    setAnalyzerState('ANALYZER LOCKED', 'BROWSER AUDIO ANALYSIS UNAVAILABLE');
+    startVisualizer();
+  }
+}
+
+function startVisualizer() {
+  if (analyzerFrame) cancelAnimationFrame(analyzerFrame);
+  const canvas = document.querySelector('#signal-visualizer');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const analyser = audioAnalyser;
+  const data = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+  const bars = 48;
+  const draw = () => {
+    if (!document.querySelector('#signal-visualizer')) { analyzerFrame = 0; return; }
+    const width = canvas.width, height = canvas.height;
+    ctx.fillStyle = '#020803';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(90,170,100,.13)';
+    ctx.lineWidth = 1;
+    for (let y = 30; y < height; y += 30) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke(); }
+    if (analyser && !audio.paused) analyser.getByteFrequencyData(data);
+    let total = 0;
+    if (data) data.forEach(value => total += value);
+    if (audio.paused) analyzerHasSignal = false;
+    else if (total > 80) analyzerHasSignal = true;
+    else if (Date.now() - analyzerProbeStarted > 2200) analyzerHasSignal = false;
+    const gap = 4, barWidth = (width - gap * (bars - 1)) / bars;
+    for (let i = 0; i < bars; i++) {
+      let level;
+      if (analyzerHasSignal && data) {
+        const index = Math.min(data.length - 1, Math.floor(i / bars * data.length));
+        level = data[index] / 255;
+      } else {
+        level = audio.paused ? 0.025 : (0.12 + Math.abs(Math.sin(Date.now()/430 + i*.42)) * .34 + Math.abs(Math.sin(Date.now()/970 + i*.17)) * .18);
+      }
+      const barHeight = Math.max(3, level * (height - 18));
+      const x = i * (barWidth + gap);
+      ctx.fillStyle = analyzerHasSignal ? '#75d982' : '#397a43';
+      ctx.shadowColor = '#58d96c';
+      ctx.shadowBlur = analyzerHasSignal ? 8 : 3;
+      ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+    }
+    ctx.shadowBlur = 0;
+    if (!audio.paused && !analyzerHasSignal && Date.now() - analyzerProbeStarted > 2200) {
+      setAnalyzerState('ANALYZER LOCKED', 'STREAM PLAYING // AUDIO DATA INACCESSIBLE');
+    } else if (analyzerHasSignal) {
+      setAnalyzerState('LIVE SPECTRUM', 'AUDIO ANALYSIS ACTIVE');
+    }
+    analyzerFrame = requestAnimationFrame(draw);
+  };
+  analyzerProbeStarted = Date.now();
+  draw();
+}
+
+function startAnalyzerMonitor() {
+  analyzerProbeStarted = Date.now();
+  if (!analyzerFrame) startVisualizer();
+}
+
+function stopAnalyzerMonitor() {
+  if (analyzerMonitorFrame) cancelAnimationFrame(analyzerMonitorFrame);
+  analyzerMonitorFrame = 0;
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -796,6 +898,8 @@ async function playStation() {
   const stopButton = document.querySelector('#stop-button');
   playButton.disabled = true;
   setReceiverStatus('INTERCEPTING', 'ESTABLISHING CONNECTION TO TRANSMISSION…');
+  setAnalyzerState('CONNECTING', 'WAITING FOR AUDIO DATA');
+  initializeAudioAnalyzer();
 
   if (!String(station.stationuuid || '').startsWith('online-radios:')) {
     const clickUrl = `${API_SERVERS[0]}/json/url/${encodeURIComponent(station.stationuuid)}`;
@@ -806,8 +910,13 @@ async function playStation() {
   try {
     await audio.play();
     stopButton.disabled = false;
+    if (audioContext?.state === 'suspended') await audioContext.resume();
+    startAnalyzerMonitor();
   } catch (error) {
-    setReceiverStatus('INTERCEPTION FAILED', 'THIS STREAM COULD NOT BE OPENED. TRY ANOTHER TARGET.');
+    const denied = /403|401|forbidden|access denied/i.test(String(error?.message || ''));
+    setReceiverStatus(denied ? 'INTERCEPT BLOCKED' : 'INTERCEPTION FAILED',
+      denied ? 'ICE COUNTERMEASURES DETECTED // TERMINATING INTERCEPT.' : 'CONNECTION REFUSED // TRY ANOTHER TRANSMISSION.');
+    setAnalyzerState('INTERCEPT ABORTED', denied ? 'REMOTE ACCESS DENIED' : 'NO AUDIO CARRIER');
     stopButton.disabled = true;
   } finally {
     playButton.disabled = false;
@@ -816,6 +925,8 @@ async function playStation() {
 
 function stopStation() {
   audio.pause();
+  stopAnalyzerMonitor();
+  setAnalyzerState('ANALYZER STANDBY', 'AWAITING AUDIO INPUT');
   audio.removeAttribute('src');
   audio.load();
   const stopButton = document.querySelector('#stop-button');
@@ -825,14 +936,19 @@ function stopStation() {
 
 audio.addEventListener('playing', () => {
   setReceiverStatus('SIGNAL ACQUIRED', 'RECEIVING TRANSMISSION');
+  setAnalyzerState('ANALYZER LOCKING', 'MEASURING INCOMING AUDIO');
   const stopButton = document.querySelector('#stop-button');
   if (stopButton) stopButton.disabled = false;
 });
-audio.addEventListener('waiting', () => setReceiverStatus('BUFFERING', 'WAITING FOR AUDIO DATA'));
-audio.addEventListener('stalled', () => setReceiverStatus('BUFFERING', 'STREAM STALLED — WAITING'));
+audio.addEventListener('waiting', () => { setReceiverStatus('BUFFERING', 'WAITING FOR AUDIO DATA'); setAnalyzerState('CARRIER INTERRUPTED', 'BUFFERING // HOLDING'); });
+audio.addEventListener('stalled', () => { setReceiverStatus('BUFFERING', 'STREAM STALLED — WAITING'); setAnalyzerState('SIGNAL STALLED', 'WAITING FOR CARRIER'); });
 audio.addEventListener('error', () => {
   if (activeIndex >= 0) {
-    setReceiverStatus('SIGNAL LOST', 'STREAM ERROR. SELECT ANOTHER STATION OR TRY AGAIN.');
+    const code = audio.error?.code;
+    const denied = code === 4;
+    setReceiverStatus(denied ? 'INTERCEPT BLOCKED' : 'SIGNAL LOST',
+      denied ? 'ICE COUNTERMEASURES DETECTED // TERMINATING INTERCEPT.' : 'TRANSMISSION FAILED // CONNECTION LOST.');
+    setAnalyzerState(denied ? 'INTERCEPT ABORTED' : 'SIGNAL LOST', denied ? 'ACCESS REFUSED OR FORMAT UNSUPPORTED' : 'CARRIER DISCONNECTED');
     const stopButton = document.querySelector('#stop-button');
     if (stopButton) stopButton.disabled = true;
   }
