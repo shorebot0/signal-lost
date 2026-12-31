@@ -287,7 +287,7 @@ function renderScanner() {
       <div class="scanner-status" id="scanner-status" role="status">SCANNER STANDBY // SELECT A CHANNEL AND INITIATE SWEEP.</div>
       <div class="scanner-results-heading"><span class="readout-label">INTERCEPT CANDIDATES</span><span id="scanner-result-count">0 FOUND</span></div>
       <div class="scanner-results" id="scanner-results"><div class="scanner-empty">NO TRANSMISSIONS ACQUIRED. INITIATE A SWEEP.</div></div>
-      <footer class="scanner-footnote">DIRECTORY: RADIO BROWSER // HTTPS INTERNET STREAMS ONLY</footer>
+      <footer class="scanner-footnote">RADIO DATA BY <a href="https://www.onlineradios.app/radio-api" target="_blank" rel="noopener noreferrer">ONLINE RADIOS</a> // SCANNER SOURCES: RADIO BROWSER + ONLINE RADIOS // HTTPS STREAMS ONLY</footer>
     </section>`;
 
   screenContent.querySelectorAll('[data-source]').forEach(button => button.addEventListener('click', () => {
