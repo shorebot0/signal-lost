@@ -23,6 +23,7 @@ const mapScanCache = new Map();
 
 const moduleCopy = {
   SCANNER: 'BLACK CHANNEL // NON-MAINSTREAM TRANSMISSIONS',
+  TAPES: 'ON-DEMAND AUDIO // PODCAST TRANSMISSIONS',
   ARCHIVE: 'YOUR DISCOVERED TRANSMISSIONS WILL APPEAR HERE',
   SYSTEM: 'APPLICATION CONFIGURATION NOT YET AVAILABLE',
 };
@@ -46,6 +47,10 @@ function showSection(section) {
   }
   if (section === 'SCANNER') {
     renderScanner();
+    return;
+  }
+  if (section === 'TAPES') {
+    renderTapes();
     return;
   }
   screenContent.innerHTML = `
@@ -396,6 +401,145 @@ function renderScannerResults() {
     const station = scannerResults[Number(button.dataset.intercept)];
     if (station) interceptStation(station);
   }));
+}
+
+
+/* TAPES // podcast discovery and direct enclosure playback */
+let tapeSearchSequence = 0;
+let selectedTape = null;
+let tapeEpisodes = [];
+
+function renderTapes() {
+  screenContent.innerHTML = `
+    <section class="tapes-module">
+      <header class="scanner-intro">
+        <span class="eyebrow">TAPES // ON-DEMAND AUDIO</span>
+        <h2>PODCAST TRANSMISSION ARCHIVE</h2>
+        <p>INDEPENDENT VOICES // INVESTIGATIONS // STRANGE STORIES // AUDIO FICTION</p>
+      </header>
+      <div class="tapes-search">
+        <input id="tapes-query" type="search" maxlength="100" placeholder="SEARCH PODCASTS // TITLE OR SUBJECT" autocomplete="off">
+        <button type="button" class="terminal-button primary" id="tapes-search-button">SEARCH</button>
+      </div>
+      <div class="scanner-status" id="tapes-status" role="status">DIRECTORY STANDBY // SEARCH FOR A PODCAST.</div>
+      <div class="tapes-layout">
+        <div class="tapes-show-list" id="tapes-shows"><div class="scanner-empty">NO PODCASTS ACQUIRED.</div></div>
+        <div class="tapes-episodes" id="tapes-episodes">
+          <div class="scanner-empty">SELECT A PODCAST TO LOAD ITS EPISODES.</div>
+        </div>
+      </div>
+      <div class="tapes-player-panel">
+        <div><span class="readout-label">CURRENT RECORDING</span><strong id="tapes-now-playing">NO EPISODE SELECTED</strong></div>
+        <audio id="tapes-player" controls preload="none"></audio>
+      </div>
+      <footer class="scanner-footnote">PODCAST DISCOVERY: APPLE PODCASTS SEARCH API // EPISODE AUDIO: PUBLISHER ENCLOSURE URLS // STREAMED DIRECTLY</footer>
+    </section>`;
+  const input = document.querySelector('#tapes-query');
+  const button = document.querySelector('#tapes-search-button');
+  const runSearch = () => searchTapes(input.value);
+  button.addEventListener('click', runSearch);
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') runSearch(); });
+}
+
+async function searchTapes(term) {
+  const query = String(term || '').trim();
+  const status = document.querySelector('#tapes-status');
+  const results = document.querySelector('#tapes-shows');
+  if (!query || !status || !results) return;
+  const sequence = ++tapeSearchSequence;
+  status.textContent = 'QUERYING PODCAST DIRECTORY…';
+  results.innerHTML = '<div class="scanner-empty">SEARCHING PODCAST CATALOGUE…</div>';
+  document.querySelector('#tapes-episodes').innerHTML = '<div class="scanner-empty">SELECT A PODCAST TO LOAD ITS EPISODES.</div>';
+  selectedTape = null;
+  tapeEpisodes = [];
+  try {
+    const params = new URLSearchParams({ term: query, media: 'podcast', entity: 'podcast', limit: '24' });
+    const response = await fetch(`https://itunes.apple.com/search?${params}`, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`Directory returned HTTP ${response.status}`);
+    const payload = await response.json();
+    if (sequence !== tapeSearchSequence || !document.querySelector('#tapes-shows')) return;
+    const shows = (payload.results || []).filter(show => show.feedUrl);
+    if (!shows.length) {
+      status.textContent = 'NO PODCAST FEEDS FOUND // TRY ANOTHER SEARCH.';
+      results.innerHTML = '<div class="scanner-empty">NO MATCHING PODCASTS.</div>';
+      return;
+    }
+    status.textContent = `${shows.length} PODCASTS LOCATED // SELECT A SHOW TO LOAD EPISODES.`;
+    results.innerHTML = shows.map((show, index) => `
+      <button type="button" class="tapes-show" data-show-index="${index}">
+        <img src="${escapeHtml(show.artworkUrl100 || '')}" alt="" loading="lazy">
+        <span><strong>${escapeHtml(show.trackName || 'UNKNOWN PODCAST')}</strong><small>${escapeHtml(show.artistName || 'UNKNOWN PUBLISHER')}</small></span>
+      </button>`).join('');
+    results.querySelectorAll('[data-show-index]').forEach(button => button.addEventListener('click', () => loadTapeEpisodes(shows[Number(button.dataset.showIndex)])));
+  } catch (error) {
+    if (sequence !== tapeSearchSequence) return;
+    status.textContent = 'PODCAST DIRECTORY LINK FAILED // CHECK CONNECTION AND RETRY.';
+    results.innerHTML = '<div class="scanner-empty">SEARCH UNAVAILABLE. THE DIRECTORY MAY BE TEMPORARILY BLOCKING THIS REQUEST.</div>';
+  }
+}
+
+async function loadTapeEpisodes(show) {
+  const status = document.querySelector('#tapes-status');
+  const container = document.querySelector('#tapes-episodes');
+  if (!status || !container) return;
+  selectedTape = show;
+  status.textContent = `OPENING FEED // ${show.trackName || 'PODCAST'}`;
+  container.innerHTML = '<div class="scanner-empty">READING PODCAST RSS FEED…</div>';
+  try {
+    let response;
+    try {
+      response = await fetch(show.feedUrl, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error('Feed request failed');
+    } catch {
+      // RSS metadata only: audio files are never sent through this fallback proxy.
+      response = await fetch(`https://proxy.cors.dev/${show.feedUrl}`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('Feed is not browser-accessible');
+    }
+    const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+    if (xml.querySelector('parsererror')) throw new Error('Invalid RSS document');
+    tapeEpisodes = [...xml.querySelectorAll('item')].map(item => {
+      const enclosure = item.querySelector('enclosure');
+      const image = item.getElementsByTagName('itunes:image')[0]?.getAttribute('href');
+      return {
+        title: item.querySelector('title')?.textContent?.trim() || 'UNTITLED EPISODE',
+        description: item.querySelector('description')?.textContent?.trim() || item.getElementsByTagName('content:encoded')[0]?.textContent?.trim() || '',
+        date: item.querySelector('pubDate')?.textContent?.trim() || '',
+        audioUrl: enclosure?.getAttribute('url') || '',
+        type: enclosure?.getAttribute('type') || '',
+        duration: item.getElementsByTagName('itunes:duration')[0]?.textContent?.trim() || '',
+        image: image || show.artworkUrl600 || show.artworkUrl100 || ''
+      };
+    }).filter(episode => /^https?:\/\//i.test(episode.audioUrl)).slice(0, 30);
+    if (!tapeEpisodes.length) throw new Error('No playable audio enclosures found');
+    status.textContent = `${tapeEpisodes.length} EPISODES INDEXED // AUDIO HOSTS WILL BE TESTED ON PLAY.`;
+    container.innerHTML = tapeEpisodes.map((episode, index) => `
+      <article class="tapes-episode">
+        <div><strong>${escapeHtml(episode.title)}</strong><small>${escapeHtml([episode.date ? new Date(episode.date).toLocaleDateString() : '', episode.duration].filter(Boolean).join(' // ') || 'EPISODE METADATA')}</small></div>
+        <button type="button" class="terminal-button tapes-play" data-episode-index="${index}">PLAY</button>
+      </article>`).join('');
+    container.querySelectorAll('[data-episode-index]').forEach(button => button.addEventListener('click', () => playTapeEpisode(Number(button.dataset.episodeIndex))));
+  } catch (error) {
+    status.textContent = 'FEED ACCESS LIMITED // ' + (error.message || 'UNABLE TO READ RSS');
+    container.innerHTML = '<div class="scanner-empty">THIS FEED COULD NOT BE READ IN THE BROWSER OR DID NOT EXPOSE PLAYABLE EPISODE ENCLOSURES.</div>';
+  }
+}
+
+function playTapeEpisode(index) {
+  const episode = tapeEpisodes[index];
+  const player = document.querySelector('#tapes-player');
+  const title = document.querySelector('#tapes-now-playing');
+  const status = document.querySelector('#tapes-status');
+  if (!episode || !player) return;
+  player.pause();
+  player.src = episode.audioUrl;
+  player.load();
+  title.textContent = episode.title;
+  status.textContent = 'OPENING AUDIO STREAM // ' + (episode.type || 'PODCAST ENCLOSURE');
+  player.play().then(() => {
+    status.textContent = 'PLAYING // AUDIO STREAM CONNECTED';
+  }).catch(() => {
+    status.textContent = 'PLAYBACK FAILED // HOST MAY BLOCK THIS STREAM OR FORMAT';
+  });
 }
 
 function renderReceiver(message = 'NO TRANSMISSION ACQUIRED') {
